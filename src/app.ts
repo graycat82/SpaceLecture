@@ -8,8 +8,12 @@ import { hasCompanion, observe, refraction, flux, apparentSun, solarMask } from 
 import { timeline } from './timeline'
 import { Navigation, targets, approachRange, floorHeight } from './navigation'
 import './app.css'
+import { decode, lessons, preset, type Lesson, type LessonId } from './lesson'
+import { library } from './library'
+import { exportRatio } from './export'
 
 const icons = {
+  bookmark:'M6 3h12v18l-6-4-6 4Z',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6',
   minimal: 'M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5',
   eye: 'M2 12Q12 -3 22 12Q12 27 2 12M3 3l18 18',
@@ -47,7 +51,13 @@ function toggleMode(hide: boolean) {
 async function start() {
   let learning=false
   const params = new URLSearchParams(location.search)
-  const initial = params.has('utc') ? utcTime(params.get('utc')!, 'UTC') : Date.now()
+  const shared=decode(location.hash)
+  let invalid=!!location.hash&&!shared
+  let initial=shared?.ms??Date.now()
+  if(!shared&&params.has('utc')){
+    try{initial=utcTime(params.get('utc')!,'UTC')}catch{invalid=true}
+  }
+  let fixed=!!shared?.fixed||params.has('fixed')
   const [scene]=await Promise.all([createScene(canvas),orbits.prepare(initial)])
   let frame = snapshot(initial)
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-icon]')) {
@@ -101,9 +111,9 @@ async function start() {
   const time=timeline(initial,params.has('utc'),notify)
   const requested=params.get('body')
   const initialTarget=targets.find(id=>id===requested)??'Earth'
-  const angle=params.has('angle')?Number(params.get('angle'))||0:undefined
+  const angle=params.has('angle')&&Number.isFinite(Number(params.get('angle')))?Number(params.get('angle')):undefined
   const nav=new Navigation(frame,initialTarget,angle,Math.max(1.06,Math.min(90,Number(params.get('range'))||approachRange(initialTarget))))
-  await scene.prepare(initialTarget)
+  if(!shared)await scene.prepare(initialTarget)
   let revision=0
   const held=new Set<string>()
   function cancel(){
@@ -257,7 +267,89 @@ async function start() {
   let last=performance.now()
   let previous=''
   let orbitRequest:Promise<void>|undefined
+  let opening=false
+  function current():Lesson|undefined{
+    if(opening||orbitRequest||nav.flight){
+      notify('장면 로딩과 이동이 끝난 후 다시 시도하세요.')
+      return
+    }
+    const clock=time.state()
+    if(!nav.site)clock.watch='Sun'
+    const s:Lesson={v:1,ms:frame.ms,pose:nav.pose(),clock,display:{...values},
+      fov:nav.site&&scope.checked?3:38,learning,fixed}
+    return s
+  }
+
+  // Load the matching orbit block before replacing the clock and camera together.
+  async function open(source:Lesson|LessonId){
+    if(opening)return false
+    opening=true
+    revision++
+    held.clear()
+    canvas.setAttribute('aria-busy','true')
+    try{
+      const item=typeof source==='string'?lessons[source]:undefined
+      const ms=typeof source==='string'?lessons[source].ms:source.ms
+      await orbits.prepare(ms)
+      const next=snapshot(ms)
+      const s=typeof source==='string'?preset(source,next):source
+      await Promise.all([scene.prepare(s.pose.anchor),scene.prepare(s.pose.selected),
+        s.pose.site?scene.prepare(s.clock.watch):undefined])
+      frame=next
+      nav.restore(s.pose)
+      time.restore(s.clock,ms)
+      time.surface(frame,nav)
+      time.selectWatch(s.clock.watch)
+      learning=s.learning
+      study.setAttribute('aria-pressed',String(learning))
+      scope.checked=s.fov===3
+      fixed=s.fixed
+      Object.assign(values,s.display)
+      const reduced=values.ultra&&scene.limit<8192
+      if(reduced)values.ultra=false
+      for(const key of keys)el<HTMLInputElement>('#toggle-'+key).checked=values[key]
+      skyNote()
+      previous=''
+      el('#link').hidden=true
+      panel()
+      ui.hidden=false
+      ui.classList.remove('minimal')
+      canvas.focus()
+      notify(reduced?'장치 한도에 맞춰 은하수를 4K로 조정했습니다.':
+        item?item.title+' · 재생 ×'+item.rate:'저장한 시각을 복원했습니다. 재생으로 시작하세요.')
+      return true
+    }catch{
+      notify('장면 자료를 불러오지 못했습니다. 다시 시도하세요.')
+      return false
+    }finally{
+      opening=false
+      canvas.removeAttribute('aria-busy')
+    }
+  }
+
+  const guides=()=>!ui.hidden&&!ui.classList.contains('minimal')
+  const render=(dt:number,ratio?:number)=>scene.draw(frame,nav,values,guides(),dt,fixed,scope.checked,learning,ratio)
+  function capture(high:boolean){
+    if(canvas.dataset.galaxy==='loading')throw Error()
+    const image=document.createElement('canvas')
+    const ratio=exportRatio(canvas.clientWidth,canvas.clientHeight,scene.limit,high,devicePixelRatio)
+    // Copy within this task before WebGL discards its drawing buffer.
+    try{
+      render(0,ratio)
+      image.width=canvas.width
+      image.height=canvas.height
+      image.getContext('2d')!.drawImage(canvas,0,0)
+      return image
+    }finally{render(0)}
+  }
+  library(current,open,capture,notify)
+  window.addEventListener('hashchange',()=>{
+    const s=decode(location.hash)
+    if(s)void open(s)
+    else notify('잘못된 장면 또는 지원하지 않는 버전입니다.')
+  })
   function draw(now:number){
+    if(opening){requestAnimationFrame(draw);return}
     const dt=Math.max(0,Math.min(.08,(now-last)/1000))
     last=now
     const ms=time.at(now)
@@ -277,7 +369,7 @@ async function start() {
     if(ms!==frame.ms)frame=snapshot(ms)
     nav.update(frame,dt,held,time.takeEdit())
     if(!nav.site && scope.checked)scope.checked=false
-    const {height,phase,marker,labels,scale}=scene.draw(frame,nav,values,!ui.hidden&&!ui.classList.contains('minimal'),dt,params.has('fixed'),scope.checked,learning)
+    const {height,phase,marker,labels,scale}=render(dt)
     catalog(frame,nav,labels)
     const caption=!learning?'실제 비율':scale>1.001?'학습 ×'+scale.toFixed(2):'학습 · 실제 비율'
     if(study.textContent!==caption)study.textContent=caption
@@ -331,7 +423,8 @@ async function start() {
   ui.hidden=false
   loading.hidden=true
   canvas.focus()
-  notify('H · 화면 숨김　드래그 · 시선　클릭 · 착륙 지점')
+  if(shared)await open(shared)
+  else notify(invalid?'잘못된 장면 또는 지원하지 않는 버전입니다. 기본 화면을 엽니다.':'H · 화면 숨김　드래그 · 시선　클릭 · 착륙 지점')
   requestAnimationFrame(draw)
 }
 start().catch(error=>{

@@ -69,6 +69,28 @@ export class Navigation {
   private pitch = 0
   speed = 1
 
+  // Store space poses relative to the anchor, surface headings relative to north.
+  pose(){
+    return {anchor:this.anchor,selected:this.selected,offset:this.offset.toArray(),
+      rotation:this.rotation.toArray(),site:this.site?{...this.site}:null,
+      yaw:this.yaw,pitch:this.pitch,tracking:this.tracking,earthView:this.earthView,speed:this.speed}
+  }
+
+  restore(p:ReturnType<Navigation['pose']>){
+    this.cancel()
+    this.pin=undefined
+    this.anchor=p.anchor
+    this.selected=p.selected
+    this.offset.fromArray(p.offset)
+    this.rotation.fromArray(p.rotation).normalize()
+    this.site=p.site?{...p.site}:undefined
+    this.yaw=p.yaw
+    this.pitch=p.pitch
+    this.tracking=p.tracking
+    this.earthView=p.earthView
+    this.speed=p.speed
+  }
+
   constructor(frame: Frame, id: Target, angle?: number, range=approachRange(id)) {
     this.anchor = this.selected = id
     this.earthView = id === 'Moon' && angle === undefined

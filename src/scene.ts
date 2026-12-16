@@ -186,9 +186,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
   let blend=0
   const scales=new Map<Target,number>()
   const displayScale=(id:Target)=>scales.get(id)??1
-  function draw(frame: Frame, nav: Navigation, settings: Settings, guides: boolean, dt: number, fixedExposure=false, telescope=false, learning=false) {
+  function draw(frame: Frame, nav: Navigation, settings: Settings, guides: boolean, dt: number, fixedExposure=false, telescope=false, learning=false, outputRatio?:number) {
     const w=canvas.clientWidth, h=canvas.clientHeight
-    const ratio=Math.min(devicePixelRatio,1.5)
+    const ratio=outputRatio??Math.min(devicePixelRatio,1.5)
     if (canvas.width!==Math.floor(w*ratio) || canvas.height!==Math.floor(h*ratio)) {
       renderer.setDrawingBufferSize(w,h,ratio)
       camera.aspect=w/h
@@ -399,5 +399,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const localEye=selected.center.clone().negate().applyMatrix3(frame.rotation[nav.selected].clone().transpose())
     return {phase,labels,scale:displayScale(nav.selected),height:coordinates(nav.selected,localEye).height,marker}
   }
-  return { prepare, ray, draw, displayScale }
+  const gl=renderer.getContext()
+  const limit=Math.min(renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
+    ...gl.getParameter(gl.MAX_VIEWPORT_DIMS))
+  return { prepare, ray, draw, displayScale, limit }
 }

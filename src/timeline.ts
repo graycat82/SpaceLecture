@@ -95,6 +95,25 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   return {
     toggle,
     watched,
+    state:()=>({zone,rate:direction*speed(),watch:watched()??'Sun' as SceneTarget,
+      upper:criterion.value==='upper',solar:get<HTMLInputElement>('showSolar').checked}),
+    restore(state:{zone:Zone;rate:number;upper:boolean;solar:boolean},ms:number){
+      zone=state.zone
+      direction=Math.sign(state.rate)
+      limits()
+      rate.value=String(Math.abs(state.rate))
+      if(!rate.value)rate.value='custom'
+      custom.hidden=rate.value!=='custom'
+      custom.value=String(Math.abs(state.rate))
+      criterion.value=state.upper?'upper':'center'
+      get<HTMLInputElement>('showSolar').checked=state.solar
+      resume=false
+      seek(ms)
+    },
+    selectWatch(id:SceneTarget){
+      watch.selectedIndex=Math.max(0,Array.from(watch.options).findIndex(o=>o.dataset.id===id))
+      lastReading=''
+    },
     takeEdit() {
       const changed=edited
       edited=false

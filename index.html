@@ -14,6 +14,7 @@
       <div class="brand"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="11"/><ellipse cx="18" cy="18" rx="19" ry="5" transform="rotate(-36 18 18)"/></svg>SpaceLecture</div>
       <button data-panel="search" data-icon="search" aria-label="천체 검색"><span>천체 검색</span></button>
       <nav>
+        <button data-panel="library" data-icon="bookmark" aria-label="관측 장면"><span>관측 장면</span></button>
         <button id="study" aria-pressed="false" title="학습용 크기 확대">실제 비율</button>
         <button id="minimal" data-icon="minimal" title="최소 표시" aria-label="최소 표시"></button>
         <button id="hide" data-icon="eye" title="전체 숨김 (H)" aria-label="전체 숨김"></button>
@@ -22,6 +23,24 @@
     </header>
     <output id="equatorial" hidden></output>
     <div id="locations"></div>
+    <section id="library" hidden>
+      <h2>관측 장면</h2>
+      <select id="lesson" aria-label="교육용 장면"></select>
+      <p id="lesson-meta"></p>
+      <p id="lesson-note"></p>
+      <a id="lesson-source" target="_blank" rel="noopener noreferrer">기준 자료 ↗</a>
+      <div class="row"><button id="open-lesson">장면 열기</button><button id="tour">자동 순회</button></div>
+      <h3>저장 및 공유</h3>
+      <div class="row"><input id="label" maxlength="40" placeholder="북마크 이름" aria-label="북마크 이름"><button id="save">저장</button></div>
+      <div id="bookmarks"></div>
+      <button id="share">현재 장면 링크 복사</button>
+      <input id="link" hidden readonly aria-label="공유 링크">
+      <h3>이미지 내보내기</h3>
+      <div class="row"><label><input id="annotate" type="checkbox"> 관측 정보</label>
+        <label><input id="large" type="checkbox"> 최대 4K</label><button id="png">PNG 저장</button></div>
+      <p>화면 비율을 유지하며 조작 UI를 제외합니다. 출처는 이미지와 PNG 메타데이터에 기록됩니다.</p>
+    </section>
+    <button id="stop-tour" hidden>순회 종료</button>
     <section id="search" hidden>
       <input type="search" placeholder="이름으로 검색" aria-label="천체 이름">
       <p>카메라에서 중심까지의 거리 · 실제 각지름</p>

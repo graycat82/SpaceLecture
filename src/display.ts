@@ -74,13 +74,14 @@ export const keys = Object.keys(options) as Option[]
 export const storageKey = 'spacelecture.display.v1'
 
 // Only restore known switches. Hiding the entire interface is session-only.
-export function settings(): Settings {
+export function settings(restore=true): Settings {
   const defaults: Settings = {
     names: true, numbers: true, orbit: false, axis: false, equator: false,
     grid: false, ecliptic: false, stars: true, galaxy: false, figures: false,
     air: true, clouds: true, shadow: true,
     constellations:false, coordinates:false, ultra:false, vivid:false, effects:false,
   }
+  if(!restore)return defaults
   try {
     const data = JSON.parse(localStorage.getItem(storageKey) ?? '{}')
     for (const k of keys) if (typeof data?.[k] === 'boolean') defaults[k] = data[k]
