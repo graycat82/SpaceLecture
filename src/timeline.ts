@@ -1,6 +1,6 @@
 import { END, START, shift, SimulationClock, utcTime, wallTime, type Zone, type steps } from './time'
 import { localSun, solarHour, type Frame, type Navigation } from './navigation'
-import { findEvent, observe, rad } from './observation'
+import { findEvent, hasCompanion, observe, rad } from './observation'
 import type { Site } from './observer'
 export { crossing } from './observation'
 
@@ -111,12 +111,14 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       local.hidden=!site || !get<HTMLInputElement>('showSolar').checked
       get('observatory').hidden=!site
       if(!site || nav.anchor==='Sun') return
+      watch.options[1].disabled=!hasCompanion(nav.anchor)
+      if(watch.options[1].disabled)watch.value='Sun'
       const secondary=watch.value==='other', upper=criterion.value==='upper'
       const key=[frame.ms,site.lat,site.lon,site.height,nav.anchor,secondary,upper].join('/')
       if(!get('timeline').hidden && key!==lastReading){
         lastReading=key
         const earth=nav.anchor==='Earth'
-        watch.options[1].text=earth?'달':'지구'
+        watch.options[1].text=earth?'달':nav.anchor==='Moon'?'지구':'위성 미지원'
         const {sun,other,mask,normal,incidence,direct}=observe(frame,nav.anchor,site)
         const target=secondary?other:sun
         const rows=[
@@ -124,13 +126,13 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
           ['태양 입사각',angle(incidence)],
           ['광선에 수직 · 차폐 전',normal.toFixed(1)+' W/m²'],
           ['수평면 직달광',direct.toFixed(1)+' W/m²'],
-          ['태양 가림',sun.altitude < -sun.radius?'지평선 아래':mask.kind+' · '+(100*mask.fraction).toFixed(3)+'%'],
+          ['태양 가림',sun.altitude < -sun.radius?'지평선 아래':mask.kind==='미지원'?'위성 자료 미지원':mask.kind+' · '+(100*mask.fraction).toFixed(3)+'%'],
         ]
         readings.innerHTML=rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')
         get('basis').textContent=(upper?'상단 · 시반경과 높이'+(earth?', 표준 굴절 반영':' 반영'):'중심 · 수학적 지평선 기준')+
           '. 고도는 굴절 전, 방위각은 북쪽부터 동쪽으로 잽니다. 지형과 직달광의 대기 감쇠는 제외합니다.'
       }
-      const n=Math.floor(solarHour(localSun(frame,nav.anchor),site.lon)*3600)
+      const n=Math.floor(solarHour(localSun(frame,nav.anchor),site.lon,['Venus','Uranus'].includes(nav.anchor)?-1:1)*3600)
       local.textContent='현지 태양시 '+new Date(n*1000).toISOString().slice(11,19)
     },
     find(nav: Navigation,sign:1|-1) {

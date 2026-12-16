@@ -19,7 +19,6 @@ header { position:absolute; inset:var(--edge) var(--edge) auto; gap:28px }
 nav { margin-left:auto; gap:7px }
 nav button,#play { width:42px; padding:0 }
 section { position:absolute; top:calc(var(--edge) + 54px); right:var(--edge); padding:20px; width:310px; max-width:90vw; max-height:calc(100dvh - var(--edge) - 155px); overflow:auto; z-index:2; border-radius:17px; backdrop-filter:blur(18px) }
-#search { left:var(--edge) }
 input[type=search] { width:100%; padding:10px; background:#070e16; border:var(--line); border-radius:8px; margin-bottom:8px }
 #results button { width:100%; justify-content:flex-start; background:none; border:0; box-shadow:none }
 #results button:hover { background:#ffffff12 }
@@ -70,7 +69,7 @@ option { background:#101b29 }
 
 /* Navigation and surface controls stay above the clock at small desktop sizes. */
 .row, #results div { display:flex; align-items:center; gap:6px; margin-top:8px }
-#search { width:375px; padding:14px }
+#search { width:443px; padding:14px }
 #results div { gap:4px }
 #results button { width:auto; flex:1; justify-content:center; padding:0 7px; font-size:13px }
 #results button:not([data-body]):before { display:none }
@@ -110,3 +109,19 @@ option { background:#101b29 }
 .minimal #status,.minimal #fast,.minimal #hint,.minimal #custom,.minimal #solar { display:none }
 @media(max-width:1100px) { #hint { top:26px; font-size:11px } }
 @media(max-width:760px) { #selection { max-width:95vw } #clock { flex-wrap:wrap; width:96vw; justify-content:center } }
+
+/* Sky labels sit behind controls and stay clickable at subpixel body sizes. */
+#locations { position:absolute; inset:0; z-index:-1 }
+#locations button { position:absolute; transform:translate(-50%,-50%); font-size:12px; padding:0 8px; height:26px; color:#cdeaff; background:#091323ac }
+#locations button:before { content:''; width:5px; height:5px; border-radius:50%; background:#a9e9ff }
+#study { width:auto; padding:0 12px; font-size:13px }
+#study[aria-pressed=true] { color:#ffd490; border-color:#f5be6f77 }
+#search input { position:sticky; top:0; z-index:1 }
+#search p { margin:0; font-size:12px }
+#results button[data-body] { display:grid; grid-template-columns:auto 1fr; gap:0 7px; text-align:left; height:52px }
+#results button[data-body]:before { display:none }
+#results button[data-body=Moon] { padding-left:21px }
+#results span { color:#93c8ec; font-size:11px }
+#results span:last-child { grid-column:1/-1; color:#b5c1d0; font-size:12px }
+#hint { pointer-events:none }
+@media(max-width:960px){ #hint { top:76px } }

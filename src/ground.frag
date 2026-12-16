@@ -2,6 +2,8 @@ varying vec3 direction;
 uniform sampler2D surface, nightMap, oceanMap;
 uniform vec3 origin, localLight, anchorMeters;
 uniform mat4 inverse;
+uniform float metersPerUnit;
+uniform bool gas;
 uniform float polar, c, exposure, airBlend;
 uniform int body;
 const float PI=3.14159265;
@@ -35,7 +37,7 @@ void main(){
   float sun=dot(n,localLight);
   float blocked=obscuration(p/vec3(1.,1.,polar));
   vec3 base=textureLod(surface,uv,0.).rgb;
-  float meters=distance*(body==0?6378136.:1737400.);
+  float meters=distance*metersPerUnit;
   // Fine local grain helps judge motion when the global map covers a single texel.
   vec3 view=normalize(ray);
   vec3 pos=anchorMeters+meters*view;
@@ -57,6 +59,22 @@ void main(){
     float haze=(1.-exp(-meters/3800.))*airBlend;
     color=mix(color,vec3(.4,.61,.8)*smoothstep(-.16,.2,sun),haze*.87);
   }
+  if(gas){
+    // Procedural vortices at several scales in the rotating cloud frame.
+    vec3 q=p*metersPerUnit/74000.;
+    q.z*=2.8;
+    q+=1.5*vec3(detail(q*.48),detail(q*.51+12.),detail(q*.44-4.));
+    float density=.53*detail(q)+.28*detail(2.17*q)+.13*detail(5.4*q)+.06*detail(14.*q);
+    float highlight=smoothstep(.32,.78,density);
+    if(body==9)base=mix(vec3(.13,.37,.44),base,.28);
+    vec3 upper=mix(base,vec3(.97,.94,.89),.46);
+    color=mix(base*.28,upper,highlight)*(.035+1.45*max(0.,sun));
+    float fog=1.-exp(-meters/940000.);
+    color=mix(color,vec3(.52,.56,.65)*max(.012,sun),airBlend*fog);
+    color*=ringTransmission(body,p/vec3(1.,1.,polar),localLight,vec3(0.,0.,1.));
+  }
+  if(body==4)color=mix(color,vec3(.62,.31,.066)*(.14+max(0.,sun)),airBlend*(1.-exp(-meters/175.)));
+  if(body==10 && uv.y<.37 && base.r<.002)color=vec3(.07,.08,.095)*(.5+.5*step(.5,fract((uv.x+uv.y)*90.)));
   color*=irradiance*(1.-.98*blocked);
   if(body==1)color+=base*lunarLight(n,blocked,max(0.,sun));
   gl_FragColor=vec4(1.-exp(-color*exposure),1.);

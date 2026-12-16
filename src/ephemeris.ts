@@ -8,16 +8,25 @@ const radians = Math.PI / 180
 const vector = ({ x, y, z }: { x: number; y: number; z: number }) => new Vector3(x, y, z)
 const bary = (body: Body, time: AstroTime) => vector(BaryState(body, time)).multiplyScalar(KM_PER_AU)
 
-// All five geometric positions share the SSB origin and J2000 equatorial axes.
+// All geometric positions share the SSB origin and J2000 equatorial axes.
 export function positions(time: AstroTime) {
-  const Jupiter = bary(Body.Jupiter, time)
+  const Jupiter = bary(Body.Jupiter,time)
+  const moons=JupiterMoons(time)
+  const satellite=(p:typeof moons.io)=>vector(p).multiplyScalar(KM_PER_AU).add(Jupiter)
+  // The Pluto system orbit is a barycentric approximation. The prime meridian
+  // faces Charon, so the body is displaced in the opposite direction.
+  const PlutoBarycenter=bary(Body.Pluto,time)
+  const Pluto=new Vector3(-2126,0,0).applyMatrix3(attitude(Body.Pluto,time)).add(PlutoBarycenter)
   return {
     Sun: bary(Body.Sun, time),
     Earth: bary(Body.Earth, time),
     Moon: bary(Body.Moon, time),
     Neptune: bary(Body.Neptune, time),
     Jupiter,
-    Io: vector(JupiterMoons(time).io).multiplyScalar(KM_PER_AU).add(Jupiter),
+    Io:satellite(moons.io), Europa:satellite(moons.europa),
+    Ganymede:satellite(moons.ganymede), Callisto:satellite(moons.callisto),
+    Mercury:bary(Body.Mercury,time), Venus:bary(Body.Venus,time), Mars:bary(Body.Mars,time),
+    Saturn:bary(Body.Saturn,time), Uranus:bary(Body.Uranus,time), PlutoBarycenter, Pluto,
   }
 }
 
@@ -45,7 +54,9 @@ export function snapshot(ms: number) {
     rotation: {
       Earth: attitude(Body.Earth, time), Sun: attitude(Body.Sun, time),
       Moon: attitude(Body.Moon, time), Neptune: attitude(Body.Neptune, time),
-      Jupiter: attitude(Body.Jupiter, time),
+      Jupiter: attitude(Body.Jupiter, time), Mercury:attitude(Body.Mercury,time),
+      Venus:attitude(Body.Venus,time), Mars:attitude(Body.Mars,time), Saturn:attitude(Body.Saturn,time),
+      Uranus:attitude(Body.Uranus,time), Pluto:attitude(Body.Pluto,time),
     },
   }
 }

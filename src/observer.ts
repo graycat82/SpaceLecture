@@ -3,7 +3,6 @@ import { Matrix3, Vector3 } from 'three'
 // Match Astronomy Engine ObserverVector's reference ellipsoid (km).
 export const a = 6378.1366
 export const b = a * 0.996647180302104
-const e2 = 1 - b ** 2 / a ** 2
 export type Site = { lat: number; lon: number; height: number }
 
 // Geodetic latitude, east-positive longitude (radians), height in km.
@@ -13,20 +12,22 @@ export function localAxes(lat: number, lon: number) {
   return { up, east, north: up.clone().cross(east) }
 }
 
-export function fixed({ lat, lon, height }: Site) {
-  const n = a / Math.sqrt(1 - e2 * Math.sin(lat) ** 2)
+export function fixed({ lat, lon, height }: Site, equator=a, polar=b) {
+  const e2=1-(polar/equator)**2
+  const n = equator / Math.sqrt(1 - e2 * Math.sin(lat) ** 2)
   return localAxes(lat, lon).up.multiply(new Vector3(n + height, n + height, n * (1 - e2) + height))
 }
 
 // Project height along the ellipsoid normal to avoid division by cos(lat) at poles.
-export function geodetic({ x, y, z }: Vector3): Site {
+export function geodetic({ x, y, z }: Vector3, equator=a, polar=b): Site {
+  const e2=1-(polar/equator)**2
   const p = Math.hypot(x, y)
   let lat = Math.atan2(z, p * (1 - e2))
   for (let i = 0; i < 8; i++) {
-    const n = a / Math.sqrt(1 - e2 * Math.sin(lat) ** 2)
+    const n = equator / Math.sqrt(1 - e2 * Math.sin(lat) ** 2)
     lat = Math.atan2(z + e2 * n * Math.sin(lat), p)
   }
-  const height = p * Math.cos(lat) + z * Math.sin(lat) - a * Math.sqrt(1 - e2 * Math.sin(lat) ** 2)
+  const height = p * Math.cos(lat) + z * Math.sin(lat) - equator * Math.sqrt(1 - e2 * Math.sin(lat) ** 2)
   return { lat, lon: Math.atan2(y, x), height }
 }
 

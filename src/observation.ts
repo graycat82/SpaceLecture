@@ -6,8 +6,9 @@ import { surfacePoint, type Frame } from './navigation'
 import { localAxes, type Site } from './observer'
 import { END, START } from './time'
 
-export type World = 'Earth'|'Moon'
+export type World = Exclude<Target,'Sun'>
 export const rad = Math.PI/180
+export const hasCompanion=(world:World)=>world==='Earth'||world==='Moon'
 export const companion = (world:World) => world==='Earth'?'Moon':'Earth'
 export const flux = (km:number) => 1361*(KM_PER_AU/km)**2
 const clamp = (x:number) => Math.max(-1,Math.min(1,x))
@@ -37,6 +38,23 @@ export function apparentSun(frame:Frame) {
   return new Vector3(p.x,p.y,p.z).multiplyScalar(KM_PER_AU).add(frame.centers.Earth)
 }
 
+// Galilean satellites in km. Take the strongest overlapping shadow;
+// simultaneous overlapping transits are not resolved as a union.
+export const jovian={Io:1821.6,Europa:1560.8,Ganymede:2634.1,Callisto:2410.3}
+export const galileans=Object.keys(jovian) as (keyof typeof jovian)[]
+
+export function solarMask(frame:Frame,world:World,offset=new Vector3()){
+  const eye=frame.centers[world].clone().add(offset)
+  const sun=apparentSun(frame).sub(eye)
+  if(world==='Jupiter'){
+    return galileans.map(id=>eclipse(sun,frame.centers[id].clone().sub(eye),jovian[id]))
+      .reduce((a,b)=>a.fraction>=b.fraction?a:b)
+  }
+  const other=companion(world)
+  if(hasCompanion(world))return eclipse(sun,frame.centers[other].clone().sub(eye),bodies[other].radius)
+  return {kind:'미지원',fraction:0,solar:Math.asin(bodies.Sun.radius/sun.length()),other:0,separation:Math.PI}
+}
+
 // Topocentric airless directions in a body-fixed east/north/up basis.
 export function observe(frame:Frame,world:World,site:Site) {
   const axes=localAxes(site.lat,site.lon)
@@ -48,8 +66,9 @@ export function observe(frame:Frame,world:World,site:Site) {
     const azimuth=(Math.atan2(vector.dot(axes.east),vector.dot(axes.north))+2*Math.PI)%(2*Math.PI)
     return {vector,altitude,azimuth,radius:Math.asin(bodies[id].radius/vector.length())}
   }
-  const sun=horizontal('Sun'), other=horizontal(companion(world))
-  const mask=eclipse(sun.vector,other.vector,bodies[companion(world)].radius)
+  const sun=horizontal('Sun')
+  const other=hasCompanion(world)?horizontal(companion(world)):sun
+  const mask=solarMask(frame,world,origin.applyMatrix3(frame.rotation[world]))
   const normal=flux(sun.vector.length())
   const incidence=Math.PI/2-sun.altitude
   const direct=normal*Math.max(0,Math.sin(sun.altitude))*(1-mask.fraction)
@@ -94,7 +113,10 @@ type EventResult = {message:string} & ({ms:number;rising:boolean}|{ms?:undefined
 
 export function findEvent(ms:number, direction:1|-1, world:World, site:Site, secondary:boolean, upper:boolean):EventResult {
   const hour=3600000
-  const span=(world==='Earth'?48:840)*hour
+  if(secondary && !hasCompanion(world))return {message:'위성 자료 미지원'}
+  // Search at least one local solar day. Mercury can reverse near perihelion.
+  const days={Mercury:180,Venus:120,Earth:2,Moon:35,Mars:3,Jupiter:1,Saturn:1,Uranus:2,Neptune:2,Pluto:8}[world]
+  const span=days*24*hour
   const end=Math.min(END-1,Math.max(START,ms+direction*span))
   const start=ms+direction*1000
   if((end-start)*direction<=0) return {message:'자료 범위 밖'}
@@ -105,7 +127,8 @@ export function findEvent(ms:number, direction:1|-1, world:World, site:Site, sec
   }
   // Conservative altitude rates in rad/ms, including the diurnal motion.
   const earth=world==='Earth'
-  const event=crossing(start,end,earth?hour/6:hour*2,height,(earth?17:.8)*rad/hour)
+  const step=Math.min(6*hour,span/288)
+  const event=crossing(start,end,step,height,Math.PI*6/span)
   if(event){
     const labels=secondary?(earth?['월출','월몰']:['지구가 뜨는 시각','지구가 지는 시각']):['일출','일몰']
     return {...event,message:labels[event.rising?0:1]}
@@ -113,5 +136,5 @@ export function findEvent(ms:number, direction:1|-1, world:World, site:Site, sec
   if(Math.abs(end-ms)<span) return {message:'자료 범위 부족 · 1900~2100 UTC'}
   if(world==='Earth' && !secondary && Math.abs(site.lat)>65*rad)
     return {message:height(start)>0?'백야 · 48시간 동안 해가 지지 않습니다.':'극야 · 48시간 동안 해가 뜨지 않습니다.'}
-  return {message:(world==='Earth'?'48시간':'35일')+' 내 지평선 통과 없음'}
+  return {message:(earth?'48시간':days+'일')+' 내 지평선 통과 없음'}
 }

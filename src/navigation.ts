@@ -1,25 +1,26 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { bodies, type Target } from './display'
 import type { snapshot } from './ephemeris'
-import { a, b, fixed, geodetic, localAxes, type Site } from './observer'
+import { fixed, geodetic, localAxes, type Site } from './observer'
 
 export type Frame = ReturnType<typeof snapshot>
 export const targets = Object.keys(bodies) as Target[]
 export const pole = new Vector3(0,0,1)
 const up = new Vector3(0,1,0)
 const eye = .0017
+export const floorHeight=(id:Target)=>bodies[id].giant?50:eye
+export const approachRange=(id:Target)=>Math.max(4,bodies[id].ring*3.4)
 const clamp = (n: number, min=0, max=1) => Math.max(min, Math.min(n,max))
 const ease = (t: number) => clamp(t)**2*(3-2*clamp(t))
 const logMix = (a: number,b: number,t: number) => a*(b/a)**t
 const radius = (id: Target) => bodies[id].radius
 
 export function surfacePoint(id: Target, site: Site) {
-  return id === 'Earth' ? fixed(site) : localAxes(site.lat,site.lon).up.multiplyScalar(radius(id)+site.height)
+  return fixed(site,radius(id),bodies[id].polar)
 }
 
 export function coordinates(id: Target, p: Vector3): Site {
-  if (id === 'Earth') return geodetic(p)
-  return { lat: Math.atan2(p.z,Math.hypot(p.x,p.y)), lon: Math.atan2(p.y,p.x), height: p.length()-radius(id) }
+  return geodetic(p,radius(id),bodies[id].polar)
 }
 
 export function localSun(frame: Frame, id: Target) {
@@ -68,7 +69,7 @@ export class Navigation {
   private pitch = 0
   speed = 1
 
-  constructor(frame: Frame, id: Target, angle?: number, range=4) {
+  constructor(frame: Frame, id: Target, angle?: number, range=approachRange(id)) {
     this.anchor = this.selected = id
     this.earthView = id === 'Moon' && angle === undefined
     const source = id === 'Sun' || this.earthView ? 'Earth' : 'Sun'
@@ -128,7 +129,7 @@ export class Navigation {
   }
 
   // Intersect the reference ellipsoid analytically rather than picking mesh facets.
-  pick(f: Frame,ray: Vector3) {
+  pick(f: Frame,ray: Vector3,displayScale:(id:Target)=>number=()=>1) {
     if (this.flight || this.site) return
     let nearest = Infinity
     let hit: {id: Target; site: Site} | undefined
@@ -136,7 +137,8 @@ export class Navigation {
       const inverse = f.rotation[id].clone().transpose()
       const p = this.center(f,id).negate().applyMatrix3(inverse)
       const v = ray.clone().applyMatrix3(inverse)
-      const radii = new Vector3(radius(id),radius(id),id==='Earth'?b:radius(id))
+      const scale=displayScale(id)
+      const radii = new Vector3(radius(id),radius(id),bodies[id].polar).multiplyScalar(scale)
       const origin = p.clone().divide(radii), step = v.clone().divide(radii)
       const dot = origin.dot(step)
       const disc = dot*dot-step.lengthSq()*(origin.lengthSq()-1)
@@ -144,14 +146,14 @@ export class Navigation {
       const distance = (-dot-Math.sqrt(disc))/step.lengthSq()
       if (distance>=0 && distance<nearest) {
         nearest = distance
-        hit = { id,site:coordinates(id,p.addScaledVector(v,distance)) }
+        hit = { id,site:coordinates(id,p.addScaledVector(v,distance).divideScalar(scale)) }
       }
     }
     if (hit) {
       this.cancel()
       this.rebase(f,hit.id)
       this.selected = hit.id
-      this.pin = hit.id==='Sun' ? undefined : {...hit.site,height:eye}
+      this.pin = hit.id==='Sun' ? undefined : {...hit.site,height:floorHeight(hit.id)}
     } else this.pin = undefined
     return hit?.id
   }
@@ -162,10 +164,11 @@ export class Navigation {
     this.selected=this.anchor
     const inv = f.rotation[this.anchor].clone().transpose()
     const q = new Quaternion().setFromRotationMatrix(new Matrix4().setFromMatrix3(inv))
-    this.flight = {type:'land',elapsed:0,duration:5,dest:this.anchor,site:{...site,height:eye},
+    this.flight = {type:'land',elapsed:0,duration:5,dest:this.anchor,site:{...site,height:floorHeight(this.anchor)},
       start:this.offset.clone().applyMatrix3(inv),rotation:q.multiply(this.rotation)}
     this.pin=undefined
-    this.yaw=this.pitch=0
+    this.yaw=0
+    this.pitch=bodies[this.anchor].giant?-.14:0
   }
 
   leave() {
@@ -191,7 +194,7 @@ export class Navigation {
   // Parallel transport the heading with the observer when crossing either pole.
   private walk(dx: number,dy: number,dz: number) {
     const site=this.site!
-    site.height=clamp(site.height+dy,eye,100)
+    site.height=clamp(site.height+dy,floorHeight(this.anchor),100)
     if (!dx && !dz) return
     const axes=localAxes(site.lat,site.lon)
     const forward=axes.north.clone().multiplyScalar(Math.cos(this.yaw)).addScaledVector(axes.east,Math.sin(this.yaw))
@@ -213,12 +216,12 @@ export class Navigation {
     const end=id==='Moon' ? f.centers.Earth.clone().sub(f.centers.Moon).normalize()
       : id===this.anchor ? from : dir.clone().negate()
     if (id===this.anchor) {
-      this.offset.copy(arc(from,end,ease(t))).multiplyScalar(logMix(start.length(),radius(id)*4,ease(t)))
+      this.offset.copy(arc(from,end,ease(t))).multiplyScalar(logMix(start.length(),radius(id)*approachRange(id),ease(t)))
     } else {
       // Departure arc, accelerated cruise above the orbital plane, arrival arc.
       const side=dir.clone().addScaledVector(pole,.65).normalize()
       const entry=dir.clone().negate().addScaledVector(pole,.65).normalize()
-      const d0=radius(this.anchor)*4, d1=radius(id)*4
+      const d0=radius(this.anchor)*4, d1=radius(id)*approachRange(id)
       if(t<.25) {
         const s=ease(t*4)
         this.offset.copy(arc(from,side,s)).multiplyScalar(logMix(start.length(),d0,s))
@@ -254,26 +257,26 @@ export class Navigation {
     const start=coordinates(this.anchor,flight.start)
     const axis=localAxes(dest.lat,dest.lon).up
     const direction=arc(localAxes(start.lat,start.lon).up,axis,ease(t*2))
-    const height=logMix(Math.max(eye,start.height),down?eye:3*radius(this.anchor),ease(t))
+    const height=logMix(Math.max(eye,start.height),down?floorHeight(this.anchor):(approachRange(this.anchor)-1)*radius(this.anchor),ease(t))
     const point=surfacePoint(this.anchor,{lat:Math.asin(clamp(direction.z,-1,1)),
       lon:Math.atan2(direction.y,direction.x),height})
     this.offset.copy(point).applyMatrix3(f.rotation[this.anchor])
     const nadir=look(axis.negate(),localAxes(dest.lat,dest.lon).north)
     const local=flight.rotation.clone().slerp(nadir,ease(t*2))
-    if (down) local.slerp(horizon(dest,0,0),ease((t-.42)/.58))
+    if (down) local.slerp(horizon(dest,0,this.pitch),ease((t-.42)/.58))
     this.rotation.setFromRotationMatrix(new Matrix4().setFromMatrix3(f.rotation[this.anchor])).multiply(local)
     if (down && t===1) this.site=dest
   }
 
-  // Resolve penetration against all three bodies in camera-relative coordinates.
+  // Resolve penetration against all bodies in camera-relative coordinates.
   private protect(f: Frame) {
     for (const id of targets) {
       const p=this.center(f,id).negate()
-      if(p.length()>radius(id)+eye) continue
+      if(p.length()>radius(id)+floorHeight(id)) continue
       if(!p.lengthSq()) p.copy(pole)
       p.applyMatrix3(f.rotation[id].clone().transpose())
-      const r=radius(id), polar=id==='Earth'?b:r
-      const min=1/p.clone().normalize().divide(new Vector3(r,r,polar)).length()+eye
+      const r=radius(id), polar=bodies[id].polar
+      const min=1/p.clone().normalize().divide(new Vector3(r,r,polar)).length()+floorHeight(id)
       if(p.length()<min) {
         const correction=p.clone().setLength(min).sub(p).applyMatrix3(f.rotation[id])
         this.offset.add(correction)
@@ -282,8 +285,11 @@ export class Navigation {
   }
 
   velocity(f: Frame) {
-    if(this.site) return .002*this.speed
-    return Math.max(.002,Math.min(...targets.map(id=>this.center(f,id).length()-radius(id)))*.65)*this.speed
+    if(this.site) return (bodies[this.anchor].giant?2:.002)*this.speed
+    return Math.max(.002,Math.min(...targets.map(id=>{
+      const p=this.center(f,id).applyMatrix3(f.rotation[id].clone().transpose())
+      return coordinates(id,p).height
+    }))*.65)*this.speed
   }
 
   update(f: Frame,dt: number,keys: Set<string>,seek=false) {
@@ -304,7 +310,7 @@ export class Navigation {
           const p=this.center(f,id).negate().applyMatrix3(f.rotation[id].clone().transpose())
           const height=coordinates(id,p).height
           if(direction.dot(p.applyMatrix3(f.rotation[id]))<0)
-            direction.clampLength(0,Math.max(0,height-eye))
+            direction.clampLength(0,Math.max(0,height-floorHeight(id)))
         }
         this.offset.add(direction)
       }

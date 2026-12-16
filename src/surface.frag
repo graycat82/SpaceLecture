@@ -3,7 +3,25 @@ varying vec2 mapUV;
 varying vec3 normalEye;
 varying vec3 toEye;
 uniform sampler2D surface, nightMap, cloudsMap, oceanMap;
-uniform vec3 sunlight, localLight;
+uniform vec3 sunlight, localLight, planetAxis, satellites[4];
+uniform float wind;
+
+// Shadow cones cast by the four Galilean satellites. A finite solar disc
+// softens each edge; moon positions are Jupiter-relative J2000 vectors.
+float jovianShadow(){
+  float radii[4]=float[4](.02548,.02183,.03685,.03372);
+  float shade=0.;
+  for(int i=0;i<4;i++){
+    vec3 m=satellites[i]-offsetEye;
+    float z=dot(m,sunlight);
+    if(z>0.){
+      float blur=z*sourceSize/length(sourcePos);
+      float d=length(m-z*sunlight);
+      shade=max(shade,1.-smoothstep(radii[i]-blur,radii[i]+blur,d));
+    }
+  }
+  return shade;
+}
 uniform float exposure, drift;
 uniform bool air, clouds, shadow, grid, equator;
 uniform int body;
@@ -45,6 +63,26 @@ void main(){
     // A lunar regolith approximation preserves the bright limb at full phase.
     color=base*(.003+irradiance*(1.-blocked)*(1.7*day/(day+facing+.06)+.65*day)
       +lunarLight(n,blocked,day));
+  }else if(body>=3){
+    if(body==4 && clouds)base=texture2D(cloudsMap,mapUV+vec2(wind*(.25-1./243.),0.)).rgb;
+    if(body==6){
+      float jet=sin(41.*mapUV.y)*.014+sin(103.*mapUV.y)*.005;
+      base=texture2D(surface,mapUV+vec2(jet*sin(wind*.72),0.)).rgb;
+      blocked=jovianShadow();
+    }
+    if(body==9)base=mix(vec3(.13,.37,.44),base,.28);
+    if(body==10){
+      // The unobserved southern cap is black in New Horizons PIA20658.
+      if(mapUV.y<.37 && base.r<.002)base=vec3(.07,.085,.1)*(.6+.4*step(.5,fract((mapUV.x+mapUV.y)*90.)));
+      else base*=vec3(1.35,1.02,.76);
+    }
+    float trans=ringTransmission(body,offsetEye,sunlight,planetAxis);
+    color=base*(.012+1.68*pow(day,.73)*trans*(1.-.96*blocked));
+    if(air && body>=4 && body<=9){
+      vec3 haze=body==5?vec3(.52,.17,.05):body>=8?vec3(.21,.54,.72):vec3(.66,.54,.35);
+      color+=haze*pow(max(0.,1.-facing),3.)*smoothstep(-.12,.32,incidence)*.43;
+    }
+    color*=irradiance;
   }else{
     float granule = texture2D(surface,mapUV*vec2(7.,5.)).r;
     float brightness = (.34+.66*facing)*(.44+.9*base.r+.18*granule);

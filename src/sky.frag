@@ -54,6 +54,16 @@ void main(){
     float dusk=exp(-abs(elevation+.027)*19.)*exp(-h*5.);
     scatter+=vec3(.96,.205,.035)*dusk*(.14+.86*pow(max(mu,0.),5.))*airBlend;
     scatter+=vec3(.022,.068,.22)*exp(-abs(elevation)*13.)*airBlend;
+    if(body==5){
+      // Dust reddens the sky while the forward lobe near the Sun stays blue.
+      scatter=mix(vec3(.52,.19,.072),vec3(.13,.35,.72),pow(max(0.,mu),48.))
+        *smoothstep(-.18,.15,elevation)*airBlend;
+    }else if(body==4){
+      transmission*=1.-airBlend;
+      scatter=vec3(.83,.43,.11)*(.14+.85*day)*airBlend;
+    }else if(body>=6){
+      scatter*=body>=8?vec3(.6,1.,1.):vec3(2.1,1.4,.7);
+    }
     float lit=.009+.991*visibility;
     color=color*transmission*(1.-.995*day*airBlend*lit)+scatter*lit;
   }

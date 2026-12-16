@@ -1,9 +1,24 @@
+// Equatorial/polar radii in km, sidereal orbital periods in days.
+// The numeric shader ID is explicit so menu order cannot change materials.
+function body(shader:number,name:string,radius:number,period:number,file:string,description:string,
+  polar=radius,giant=false,ring=0){
+  return {shader,name,radius,period,file,description,polar,giant,ring}
+}
 export const bodies = {
-  Earth: { name: '지구', radius: 6378.1366, file: '8k_earth_daymap.jpg' },
-  Moon: { name: '달', radius: 1737.4, file: '8k_moon.jpg' },
-  Sun: { name: '태양', radius: 695700, file: '2k_sun.jpg' },
+  Earth:body(0,'지구',6378.1366,365.256,'8k_earth_daymap.jpg','구름과 대기는 시각적 근사입니다.',6378.1366*.996647180302104),
+  Moon:body(1,'달',1737.4,27.322,'8k_moon.jpg','위상은 현재 관측 방향의 조명 비율입니다.'),
+  Sun:body(2,'태양',695700,0,'2k_sun.jpg','광구 무늬와 코로나는 근사 표현입니다. 외부 관측만 가능합니다.'),
+  Mercury:body(3,'수성',2439.7,87.969,'2k_mercury.jpg','두 번 공전하는 동안 세 번 자전합니다. 근일점 부근에서 태양이 잠시 역행합니다.'),
+  Venus:body(4,'금성',6051.8,224.701,'2k_venus_surface.jpg','역행 자전합니다. 구름은 약 4일 주기로 모사하며 구름을 끄면 레이더 지도가 보입니다.'),
+  Mars:body(5,'화성',3396.19,686.98,'2k_mars.jpg','극관은 지도 기준입니다. 먼지와 푸른 황혼은 근사 표현입니다.',3376.2),
+  Jupiter:body(6,'목성',71492,4332.59,'2k_jupiter.jpg','대적점과 위도별 바람은 추정 표현입니다. 갈릴레이 위성 그림자는 근사 위치입니다.',66854,true),
+  Saturn:body(7,'토성',60268,10759.22,'2k_saturn.jpg','고리의 간극과 투과율은 주요 띠를 기준으로 근사합니다.',54364,true,2.33),
+  Uranus:body(8,'천왕성',25559,30688.5,'2k_uranus.jpg','기울어진 자전축을 중심으로 역행합니다. 가는 고리의 밝기는 강조했습니다.',24973,true,2.05),
+  Neptune:body(9,'해왕성',24764,60182,'2k_neptune.jpg','관측에 가까운 옅은 청록색으로 보정했습니다. 희미한 고리의 밝기는 강조했습니다.',24341,true,2.6),
+  Pluto:body(10,'명왕성',1188.3,90560,'PIA20658.jpg','왜행성 · 명왕성계 질량 중심에서 본체 위치를 근사합니다. 빗금은 미관측 영역, 색은 추정입니다.'),
 }
 export type Target = keyof typeof bodies
+export const catalog:Target[]=['Sun','Mercury','Venus','Earth','Moon','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto']
 export const options = {
   names: '천체 이름', numbers: '관측 수치', orbit: '공전 궤도', axis: '자전축',
   equator: '적도', grid: '경위선', ecliptic: '황도면', stars: '별',

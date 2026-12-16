@@ -3,6 +3,7 @@
 uniform vec3 sourcePos, blockerPos;
 uniform float sourceSize, blockerSize, irradiance;
 float obscuration(vec3 point){
+  if(blockerSize==0.)return 0.;
   vec3 s=sourcePos-point, b=blockerPos-point;
   if(dot(s,b)<=0. || dot(s,s)<=dot(b,b)) return 0.;
   float a=asin(sourceSize/length(s));

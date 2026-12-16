@@ -1,10 +1,11 @@
 import { snapshot } from './ephemeris'
+import { angularSize,createCatalog,diameter } from './catalog'
 import { bodies, keys, options, persist, settings, type Target } from './display'
 import { createScene } from './scene'
 import { utcTime } from './time'
-import { companion, observe, refraction } from './observation'
+import { companion, observe, refraction, flux, apparentSun, solarMask } from './observation'
 import { timeline } from './timeline'
-import { Navigation, targets } from './navigation'
+import { Navigation, targets, approachRange, floorHeight } from './navigation'
 import './app.css'
 
 const icons = {
@@ -44,7 +45,7 @@ function toggleMode(hide: boolean) {
 
 async function start() {
   const scene = await createScene(canvas)
-  const searchInput = el<HTMLInputElement>('input[type=search]')
+  let learning=false
   const params = new URLSearchParams(location.search)
   const initial = params.has('utc') ? utcTime(params.get('utc')!, 'UTC') : Date.now()
   let frame = snapshot(initial)
@@ -77,9 +78,9 @@ async function start() {
 
   const time=timeline(initial,params.has('utc'),notify)
   const requested=params.get('body')
-  const initialTarget=requested==='Moon'||requested==='Sun'?requested:'Earth'
+  const initialTarget=targets.find(id=>id===requested)??'Earth'
   const angle=params.has('angle')?Number(params.get('angle'))||0:undefined
-  const nav=new Navigation(frame,initialTarget,angle,Math.max(1.06,Math.min(90,Number(params.get('range'))||4)))
+  const nav=new Navigation(frame,initialTarget,angle,Math.max(1.06,Math.min(90,Number(params.get('range'))||approachRange(initialTarget))))
   await scene.prepare(initialTarget)
   let revision=0
   const held=new Set<string>()
@@ -130,28 +131,17 @@ async function start() {
   form.onsubmit=e=>{
     e.preventDefault()
     const data=new FormData(form)
-    nav.pin={lat:Number(data.get('lat'))*Math.PI/180,lon:Number(data.get('lon'))*Math.PI/180,height:.0017}
+    nav.pin={lat:Number(data.get('lat'))*Math.PI/180,lon:Number(data.get('lon'))*Math.PI/180,height:floorHeight(nav.anchor)}
     panel()
     canvas.focus()
   }
-  for(const id of targets){
-    const group=document.createElement('div')
-    for(const [kind,label] of [['fly',bodies[id].name+'　'+id],['focus','초점 F'],['fly','이동 G'],['track','추적']] as const){
-      const button=document.createElement('button')
-      if(!group.childElementCount)button.dataset.body=id
-      else button.dataset.action=kind
-      button.textContent=label
-      button.onclick=()=>action(id,kind)
-      group.append(button)
-    }
-    el('#results').append(group)
-  }
-  searchInput.oninput=()=>{
-    for(const group of document.querySelectorAll<HTMLElement>('#results div'))
-      group.hidden=!group.firstElementChild?.textContent?.toLowerCase().includes(searchInput.value.trim().toLowerCase())
-  }
-  searchInput.onkeydown=e=>{
-    if(e.key==='Enter'&&!e.isComposing)document.querySelector<HTMLButtonElement>('#results div:not([hidden]) button')?.click()
+  const catalog=createCatalog(action)
+  const study=el('#study')
+  study.onclick=()=>{
+    learning=!learning
+    study.setAttribute('aria-pressed',String(learning))
+    if(learning)notify('학습 모드 · 크기만 확대합니다. 수치와 거리는 실제 기준입니다.')
+    canvas.focus()
   }
 
   // A click selects a fixed point, while a drag only changes the view.
@@ -172,7 +162,7 @@ async function start() {
   canvas.onpointerup=e=>{
     if(!press)return
     press=undefined
-    const hit=nav.pick(frame,scene.ray(e.clientX,e.clientY))
+    const hit=nav.pick(frame,scene.ray(e.clientX,e.clientY),scene.displayScale)
     if(hit==='Sun')notify('태양은 외부 관측만 가능합니다.')
   }
   canvas.ondblclick=()=>{if(nav.pin)nav.land(frame)}
@@ -241,7 +231,10 @@ async function start() {
     if(ms!==frame.ms)frame=snapshot(ms)
     nav.update(frame,dt,held,time.takeEdit())
     if(!nav.site && scope.checked)scope.checked=false
-    const {height,phase,marker}=scene.draw(frame,nav,values,!ui.hidden&&!ui.classList.contains('minimal'),dt,params.has('fixed'),scope.checked)
+    const {height,phase,marker,labels,scale}=scene.draw(frame,nav,values,!ui.hidden&&!ui.classList.contains('minimal'),dt,params.has('fixed'),scope.checked,learning)
+    catalog(frame,nav,labels)
+    const caption=!learning?'실제 비율':scale>1.001?'학습 ×'+scale.toFixed(2):'학습 · 실제 비율'
+    if(study.textContent!==caption)study.textContent=caption
     const pin=el('#pin')
     pin.hidden=!marker || marker.z>1 || marker.z< -1
     if(marker && !pin.hidden) {
@@ -255,10 +248,11 @@ async function start() {
     if(canvas.dataset.mode!==mode)canvas.dataset.mode=mode
     const info=nav.site?'고도  '+km(nav.site.height):'고도  '+km(Math.max(0,height))+
       (id==='Moon'?'　위상 '+(phase*100).toFixed(1)+'%':'')
-    const status=nav.flight?messages[nav.flight.type]:point?
-      (nav.site?bodies[nav.anchor].name+' 표면':'착륙 지점')+'　'+degrees(point.lat)+' / '+degrees(point.lon):
+    const cloud=bodies[nav.anchor].giant
+    const status=nav.flight?(cloud && nav.flight.type==='land'?'구름층 접근 중':messages[nav.flight.type]):point?
+      (cloud?'구름층 위 관측':nav.site?bodies[nav.anchor].name+' 표면':'착륙 지점')+'　'+degrees(point.lat)+' / '+degrees(point.lon):
       (nav.tracking?'추적 중':'자유 비행')+'　'+km(nav.velocity(frame))+'/s'
-    const viewKey=[id,mode,info,status,Math.floor(ms/1000),values.names,values.numbers,ui.className].join('|')
+    const viewKey=[id,mode,info,status,learning,Math.floor(ms/1000),values.names,values.numbers,ui.className].join('|')
     if(previous!==viewKey){
       previous=viewKey
       el('h1').textContent=body.name
@@ -268,12 +262,19 @@ async function start() {
       el('#numbers').textContent=info
       el('#status').textContent=status
       el('#info h2').textContent=body.name+' · '+id
-      el('#description').textContent={
-        Earth:'구름과 대기는 시각적 근사입니다. 실제 기상 상태와 다를 수 있습니다.',
-        Moon:'기본 시점은 지구 방향입니다. 위상은 현재 관측 방향의 조명 비율입니다.',
-        Sun:'광구 무늬, 흑점과 코로나는 시각적 근사입니다. 실시간 태양 관측 영상이 아닙니다.',
-      }[id]
-      el('dl').innerHTML='<dt>반지름</dt><dd>'+km(body.radius)+'</dd><dt>중심 거리</dt><dd>'+km(nav.center(frame,id).length())+'</dd>'
+      el('#description').textContent=body.description+(body.giant?' 구름층 위 50km부터 관측합니다.':'')
+      const distance=nav.center(frame,id).length()
+      const rows=[['적도 반지름',km(body.radius)],['중심 거리',km(distance)],['실제 각지름',angularSize(diameter(body.radius,distance))]]
+      if(id!=='Sun'){
+        const solar=apparentSun(frame).sub(frame.centers[id])
+        rows.push(['중심 기준 일사량',flux(solar.length()).toFixed(2)+' W/m²'])
+        if(id==='Earth'||id==='Moon'||id==='Jupiter'){
+          rows.push(['중심 기준 태양 가림',solarMask(frame,id).kind])
+        }
+      }
+      el('#info dl').innerHTML=rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')
+      el('#site h3').textContent=body.giant?'구름층 관측 지점':'착륙 지점'
+      el('#land').textContent=cloud?'구름층 위로 이동':'이곳에 착륙'
       form.hidden=id==='Sun'||id!==nav.anchor||!!nav.site||!!nav.flight
       el('#land').hidden=!nav.pin
       el('#return').hidden=!nav.site
