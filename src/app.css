@@ -174,3 +174,29 @@ nav [data-panel=library] { width:auto; padding:0 12px; font-size:13px; gap:7px }
 #locations i::before { content:''; position:absolute; left:-2px; top:-2px; width:5px; height:5px; background:#def7ff; border-radius:50%; box-shadow:0 0 8px #76cbff }
 #locations button { white-space:nowrap; max-width:138px }
 @media(max-width:1500px){#hint { top:78px }}
+
+/* Synthetic guides stay below all controls and never intercept navigation. */
+#guide-layer { pointer-events:none; position:absolute; inset:0; width:100%; height:100%; filter:drop-shadow(0 1px 2px #000) }
+.minimal #guide-layer { display:none }
+#guide-layer text { font-size:14px; font-weight:650; fill:white; stroke:#081426; stroke-width:3; paint-order:stroke; text-anchor:middle }
+#guide-layer path { stroke-width:1.6 }
+#guide-layer circle { stroke-width:2.5 }
+details { margin:12px 0; border-top:var(--line); padding-top:10px }
+summary { color:#ade2ff; font-weight:600; cursor:pointer; padding:5px 0 }
+summary:focus-visible,button:focus-visible,input:focus-visible { outline:2px solid #88e1ff; outline-offset:2px }
+#guide-controls { display:grid; grid-template-columns:1fr 1.2fr; gap:6px }
+#guide-controls label,#rules label { display:flex; gap:6px; align-items:center; min-height:32px }
+#rules input:not([type=checkbox]) { margin-left:auto; width:80%; background:#101f31; border:var(--line); border-radius:6px; padding:5px }
+#timeline:has(#rules[open]),#info:has(#facts[open]) { width:355px }
+#zones,#bookmarks .saved { white-space:pre-line }
+#rule-status,#events,#bookmarks span { color:#ffda9c; font-size:13px; display:block }
+#events { margin-top:10px }
+#events button { width:100%; margin-top:6px; color:white; font-size:13px; background:#18344c }
+#facts h3 { color:#ffda9c; margin:14px 0 6px }
+#facts div div { display:flex; justify-content:space-between; padding:4px 0; font-size:13px }
+#facts b { font-weight:500; color:#bceaff }
+#bookmarks { max-height:206px }
+#bookmarks .row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:5px; padding-bottom:10px; border-bottom:var(--line) }
+#bookmarks button:first-child,#bookmarks .saved { grid-column:1/-1 }
+#bookmarks .saved { font-size:12px; color:#c9ddee }
+#bookmarks button { padding:0 6px; height:34px }

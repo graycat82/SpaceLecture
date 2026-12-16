@@ -27,6 +27,7 @@
     },true)
   </script>
   <main hidden>
+    <svg id="guide-layer" aria-hidden="true"></svg>
     <header>
       <div class="brand"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="11"/><ellipse cx="18" cy="18" rx="19" ry="5" transform="rotate(-36 18 18)"/></svg>SpaceLecture</div>
       <button data-panel="search" data-icon="search" aria-label="천체 검색"><span>천체 검색</span></button>
@@ -107,6 +108,9 @@
     <section id="info" hidden>
       <h2></h2><dl></dl>
       <p id="description"></p>
+      <details id="facts"><summary>물성 · 궤도 · 현재 좌표</summary><div></div>
+        <p>참고 자료 · <a href="https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/gm_de440.tpc" target="_blank" rel="noopener">DE440 GM</a> · <a href="https://ssd.jpl.nasa.gov/planets/phys_par.html" target="_blank" rel="noopener">JPL 행성</a> · <a href="https://ssd.jpl.nasa.gov/sats/phys_par/" target="_blank" rel="noopener">위성</a> · <a href="https://ssd.jpl.nasa.gov/planets/approx_pos.html" target="_blank" rel="noopener">궤도</a></p>
+      </details>
       <button id="center" data-icon="center">선택 천체로 이동</button>
       <form id="site">
         <h3>착륙 지점</h3>
@@ -116,14 +120,14 @@
       </form>
     </section>
     <section id="timeline" hidden>
-      <h2>시간 탐색</h2>
+      <h2>시간 탐색</h2><output id="rule-status"></output>
       <div class="row"><button data-step="-1" data-unit="day">−1일</button>
         <button data-step="1" data-unit="day">+1일</button></div>
-      <div class="row"><button data-step="-1">−</button>
+      <div class="row"><button data-step="-1" aria-label="선택 단위 감소">−</button>
         <select id="unit" aria-label="휠 및 탐색 단위">
           <option value="year">년</option><option value="month">월</option><option value="day">일</option>
           <option value="hour" selected>시</option><option value="minute">분</option><option value="second">초</option>
-        </select><button data-step="1">+</button></div>
+        </select><button data-step="1" aria-label="선택 단위 증가">+</button></div>
       <input type="range" min="-60" max="60" value="0" id="scrub" aria-label="시간 탐색">
       <p>날짜나 단위 위에서 휠을 돌리거나 눈금을 드래그하세요. 월말은 대상 월의 말일까지 이동합니다. 다른 탭에 머무는 동안은 일시정지합니다.</p>
       <div id="observatory" hidden>
@@ -137,7 +141,24 @@
         <label><input type="checkbox" id="scope">망원 시야 · 3°</label>
         <dl id="readings"></dl>
         <p id="basis"></p>
+        <details id="tools"><summary>관측 경로와 출몰 시간표</summary>
+          <div id="guide-controls"></div>
+          <p id="path-note"></p>
+          <button id="schedule">다음 현상 검색</button>
+          <div id="events" role="status"></div>
+        </details>
       </div>
+      <details id="rules"><summary>배속과 자동 정지 · 반복</summary>
+        <p id="zones"></p>
+        <label>배속 <input id="speed-range" type="range" min="-2" max="7.499095" step="any"></label>
+        <p>1개월/초는 평균 30.436875일입니다. 월 단위 ±는 달력에 맞춰 월말을 보정합니다.</p>
+        <label><input id="keep" type="checkbox"> 현재 복귀 시 방향·배속 유지</label>
+        <p>기본은 정방향 실시간입니다. 현재 복귀 시 규칙은 해제됩니다.</p>
+        <label>시작 <input type="datetime-local" step="1" id="from"></label>
+        <label>목표 <input type="datetime-local" step="1" id="until"></label>
+        <div class="row"><button id="stop-at">목표 정지</button><button id="loop">반복</button><button id="clear-rule">해제</button></div>
+        <p>반복은 시작~목표 안에서 설정하세요. 구간을 벗어나거나 목표 반대로 이동하면 규칙이 해제됩니다.</p>
+      </details>
     </section>
     <div id="selection">
       <div id="name"><small></small><h1></h1></div>

@@ -1,9 +1,9 @@
 import { groups } from './systems'
 import { Matrix4, Vector3 } from 'three'
-import { bodies, keys, settings, type Settings } from './display'
+import { bodies, guides, keys, settings, type Settings } from './display'
 import { floorHeight, Navigation, type Frame } from './navigation'
 import { observe, rad, refraction, apparentSun, companionsOf } from './observation'
-import { END, START } from './time'
+import { accepts, END, START } from './time'
 import type { ClockState } from './timeline'
 
 export interface Lesson {
@@ -39,17 +39,20 @@ export function decode(hash:string):Lesson|undefined{
     if(site!==null&&(anchor==='Sun'||!between(site.lat,-Math.PI/2,Math.PI/2)||
       !between(site.lon,-Math.PI,Math.PI)||!between(site.height,floorHeight(anchor),100)))return
     if(fov!==38&&!(site&&fov===3))return
-    const {zone,rate,watch,upper,horizon,solar}=c
+    const {zone,rate,watch,upper,horizon,solar,keep,rule}=c
+    if(keep!==undefined&&typeof keep!=='boolean')return
+    if(rule!==undefined&&!accepts(rule,ms,rate))return
     if(horizon!==undefined&&!['center','upper','disc','lower'].includes(horizon))return
     if((zone!=='KST'&&zone!=='UTC')||!Number.isFinite(rate)||!between(Math.abs(rate),.01,31556952))return
     if(watch!=='Sun'&&(!site||!companionsOf(anchor).includes(watch)))return
     // Older share links inherit the default shading level.
+    for(const k of Object.keys(guides))if(!Object.hasOwn(display,k))Object.assign(display,{[k]:false})
     if(display && !Object.hasOwn(display,'detail'))display.detail=true
     if(![tracking,earthView,learning,fixed,upper,solar,...keys.map(k=>display[k])].every(x=>typeof x==='boolean'))return
     const clean=settings(false)
     for(const key of keys)clean[key]=display[key]
     return {v,ms,pose:{anchor,selected,group,pivot,offset,rotation,site:site&&{lat:site.lat,lon:site.lon,height:site.height},
-      yaw,pitch,tracking,earthView,speed},clock:{zone,rate,watch,upper,horizon,solar},display:clean,fov,learning,fixed}
+      yaw,pitch,tracking,earthView,speed},clock:{zone,rate,watch,upper,horizon,solar,keep,rule:rule && (rule.kind==='stop'?{kind:rule.kind,at:rule.at}:{kind:rule.kind,start:rule.start,end:rule.end})},display:clean,fov,learning,fixed}
   }catch{return}
 }
 

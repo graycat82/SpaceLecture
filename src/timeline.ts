@@ -1,6 +1,6 @@
 import { reflector } from './lighting'
 import { maskLabel } from './occultation'
-import { END, START, shift, SimulationClock, utcTime, wallTime, type Zone, type steps } from './time'
+import { accepts, type Rule, END, START, shift, SimulationClock, utcTime, wallTime, type Zone, type steps } from './time'
 import { localSun, solarHour, type Frame, type Navigation } from './navigation'
 import { bodies, spinSign, type SceneTarget } from './display'
 import { findEvent, marsTransit, companionsOf, observe, horizonMargin, rad, type Horizon } from './observation'
@@ -15,6 +15,7 @@ export function solarCrossing(ms:number,direction:1|-1,id:'Earth'|'Moon',site:Si
 
 export type ClockState={
   zone:Zone; rate:number; watch:SceneTarget; upper:boolean; solar:boolean
+  keep?:boolean; rule?:Rule
   horizon?:Horizon // v1 links without this field use the legacy upper flag.
 }
 
@@ -27,21 +28,39 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   const unit=get<HTMLSelectElement>('unit')
   let zone:Zone='KST', direction=1, paused=stopped
   let clock=new SimulationClock(initial,performance.now(),paused?0:1)
-  let resume=false, base=initial, edited=false
+  let waiting=false, suspended=false, base=initial, edited=false
   const speed=()=>rate.value==='custom'?Math.max(.01,Math.min(31556952,Number(custom.value)||1)):+rate.value
   const current=()=>clock.at(performance.now())
+  const from=get<HTMLInputElement>('from'),until=get<HTMLInputElement>('until')
+  const keep=get<HTMLInputElement>('keep'),range=get<HTMLInputElement>('speed-range')
+  const stamp=(t:number)=>wallTime(t,zone).slice(0,19)
+  const read=(field:HTMLInputElement)=>utcTime(field.value+(field.value.length===16?':00':'')+'.000',zone)
+  function describe(){
+    const r=clock.rule
+    get('rule-status').textContent=r?zone+' · '+(r.kind==='stop'?'정지 '+stamp(r.at):'반복 '+stamp(r.start)+' ~ '+stamp(r.end)):''
+  }
   function playback(stop:boolean) {
+    const now=performance.now(),ms=clock.at(now),rule=clock.rule
+    if(rule && (!accepts(rule,ms,direction)||(!stop&&rule.kind==='stop'&&ms===rule.at))){
+      clock=new SimulationClock(ms,now,0)
+      describe()
+      notify('시간 규칙을 해제했습니다.')
+    }
+    range.value=String(Math.log10(speed()))
+    range.setAttribute('aria-valuetext','×'+speed())
     paused=stop
-    clock.setRate(performance.now(),paused?0:direction*speed())
+    clock.setRate(now,paused||suspended||waiting?0:direction*speed())
     get('play').querySelector('path')!.setAttribute('d',paused?'M7 4l12 8-12 8Z':'M8 5v14M16 5v14')
     get('play').setAttribute('aria-label',paused?'재생':'일시정지')
     get('reverse').setAttribute('aria-pressed',String(direction<0))
     get('fast').hidden=paused||speed()<86400
   }
   const toggle=()=>playback(!paused)
-  function seek(ms:number) {
+  function seek(ms:number,rule=clock.rule) {
     edited=true
-    clock=new SimulationClock(ms,performance.now(),0)
+    if(rule&&!accepts(rule,ms,direction)){rule=undefined;notify('범위를 벗어나 시간 규칙을 해제했습니다.')}
+    clock=new SimulationClock(ms,performance.now(),0,rule)
+    describe()
     playback(true)
     input.value=wallTime(ms,zone).slice(0,19)
   }
@@ -51,17 +70,49 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     input.setAttribute('aria-label',zone+' 날짜와 시간')
     get('zone').textContent=zone
   }
+  function fields(){
+    const r=clock.rule,t=current()
+    from.value=stamp(r?.kind==='loop'?r.start:t)
+    until.value=stamp(r?r.kind==='loop'?r.end:r.at:shift(t,zone,'hour',direction))
+    describe()
+  }
   limits()
+  fields()
+  get('rules').ontoggle=()=>{if(get<HTMLDetailsElement>('rules').open&&!clock.rule)fields()}
+  range.oninput=()=>{
+    rate.value='custom'
+    custom.hidden=false
+    custom.value=String(Math.min(31556952,Number((10**Number(range.value)).toPrecision(5))))
+    playback(false)
+  }
+  function apply(kind:Rule['kind']){
+    try{
+      const t=current()
+      const r:Rule=kind==='loop'?{kind,start:read(from),end:read(until)}:{kind,at:read(until)}
+      if(!accepts(r,t,direction)||(r.kind==='stop'&&r.at===t))throw Error()
+      seek(t,r)
+      notify('설정 완료 · 재생 버튼으로 시작하세요.')
+    }catch{notify(kind==='loop'?'현재 시각을 포함하는 시작 < 목표 구간을 지정하세요.':'재생 방향에 있는 목표를 지정하세요.')}
+  }
+  get('loop').onclick=()=>apply('loop')
+  get('stop-at').onclick=()=>apply('stop')
+  function clear(){
+    clock=new SimulationClock(current(),performance.now(),0)
+    playback(paused)
+    describe()
+  }
+  get('clear-rule').onclick=clear
   get('play').onclick=toggle
   get('reverse').onclick=()=>{ direction*=-1; playback(false) }
-  get('zone').onclick=()=>{zone=zone==='KST'?'UTC':'KST'; limits();input.value=wallTime(current(),zone).slice(0,19)}
+  get('zone').onclick=()=>{zone=zone==='KST'?'UTC':'KST'; limits();fields();input.value=wallTime(current(),zone).slice(0,19)}
   rate.onchange=()=>{custom.hidden=rate.value!=='custom'; playback(false)}
   custom.onchange=()=>{custom.value=String(speed()); playback(false)}
   get('precise').onclick=()=>{rate.value='1'; custom.hidden=true; playback(false)}
   get('now').onclick=()=>{
-    direction=1
+    clear()
     seek(Date.now())
-    get('precise').click()
+    if(keep.checked)playback(false)
+    else {direction=1;get('precise').click()}
   }
   input.onchange=()=>{
     try {
@@ -88,13 +139,12 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   slider.onchange=()=>{slider.value='0'; base=current()}
   slider.onfocus=()=>{base=current()}
   // Context loss and a background tab may overlap. Resume only after both clear.
-  let suspended=false
   function suspend(lost:boolean){
     const blocked=lost||document.hidden
     if(blocked===suspended)return
     suspended=blocked
-    if(blocked){resume=!paused;playback(true)}
-    else if(resume){playback(false);notify('중단된 동안 시계를 정지했습니다.')}
+    playback(paused||clock.rule?.kind==='stop'&&current()===clock.rule.at)
+    if(!blocked&&!paused)notify('중단된 동안 시계를 정지했습니다.')
   }
   let lastWorld:SceneTarget|undefined
   const watched=()=>watch.selectedOptions[0]?.dataset.id as SceneTarget|undefined
@@ -104,12 +154,66 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   const readings=get('readings')
   let lastReading=''
   const angle=(x:number)=>(x/rad).toFixed(2)+'°'
+  const events=get('events')
+  let searchKey=''
+  const signature=(ms:number,world:SceneTarget,site:Site)=>[ms,world,site.lat,site.lon,site.height,watched(),basis(),zone].join('/')
   playback(stopped)
   return {
-    toggle,
+    toggle,seek,
+    schedule(nav:Navigation,ms:number,jump:(t:number,id:SceneTarget)=>void){
+      const {site,anchor:world}=nav
+      if(!site||world==='Sun')return
+      seek(ms)
+      const selected=watched()??companionsOf(world)[0]
+      const key=searchKey=signature(ms,world,site)
+      events.textContent='검색 중…'
+      // Paint the pending state before running the bounded crossing solver.
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        if(searchKey!==key)return
+        events.textContent=zone+' · 시각을 선택하면 해당 방향을 봅니다.'
+        try{
+          const buttons:HTMLButtonElement[]=[]
+          for(const id of ['Sun',selected] as SceneTarget[]){
+            if(!id){
+              const p=document.createElement('p')
+              p.textContent=world==='Pluto'?'명왕성 위성 자료 미지원':'위성 없음'
+              events.append(p)
+              break
+            }
+            let t=ms
+            const seen=new Set<boolean>()
+            for(let i=0;i<2;i++){
+              const result=findEvent(t,1,world,site,id!=='Sun',basis(),selected,Math.min(END-1,ms+189*86400000))
+              if(result.ms===undefined||seen.has(result.rising)){
+                const p=document.createElement('p')
+                p.textContent=bodies[id].name+' · '+(result.ms===undefined?result.message:'반대 방향 교차 없음')
+                events.append(p)
+                break
+              }
+              seen.add(result.rising)
+              const at=result.ms
+              t=at
+              const button=document.createElement('button')
+              button.textContent=result.message+'　'+stamp(at).replace('T',' ')
+              button.dataset.ms=String(at)
+              button.onclick=()=>{if(searchKey===key)jump(at,id)}
+              buttons.push(button)
+            }
+          }
+          events.append(...buttons.sort((a,b)=>Number(a.dataset.ms)-Number(b.dataset.ms)))
+        }catch{events.textContent='궤도 자료 부족 · 다시 시도하세요.'}
+      }))
+    },
+    // Freeze the exact sampled instant. Overlapping tab suspension keeps its own gate.
+    wait(on:boolean,ms:number){
+      if(waiting===on)return
+      waiting=on
+      clock=new SimulationClock(ms,performance.now(),0,clock.rule)
+      playback(paused)
+    },
     suspend,
     watched,
-    state:():ClockState=>({zone,rate:direction*speed(),watch:watched()??'Sun' as SceneTarget,
+    state:():ClockState=>({zone,rule:clock.rule,keep:keep.checked,rate:direction*speed(),watch:watched()??'Sun' as SceneTarget,
       upper:basis()==='upper',horizon:basis(),solar:get<HTMLInputElement>('showSolar').checked}),
     restore(state:ClockState,ms:number){
       zone=state.zone
@@ -121,8 +225,10 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       custom.value=String(Math.abs(state.rate))
       criterion.value=state.horizon??(state.upper?'upper':'center')
       get<HTMLInputElement>('showSolar').checked=state.solar
-      resume=false
-      seek(ms)
+      keep.checked=state.keep??false
+      clock=new SimulationClock(ms,performance.now(),0)
+      seek(ms,state.rule)
+      fields()
     },
     selectWatch(id:SceneTarget){
       watch.selectedIndex=Math.max(0,Array.from(watch.options).findIndex(o=>o.dataset.id===id))
@@ -135,16 +241,22 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     },
     at(now:number){
       const ms=clock.at(now)
-      if(!paused && (direction>0 ? ms===END-1 : ms===START)) playback(true)
+      if(!paused && ((clock.rule?.kind==='stop'&&ms===clock.rule.at)||(clock.rule?.kind!=='loop'&&(direction>0 ? ms===END-1 : ms===START)))) playback(true)
       if(document.activeElement!==input) {
         const wall=wallTime(ms,zone).slice(0,19)
         if(input.value!==wall) input.value=wall
       }
+      if(get<HTMLDetailsElement>('rules').open&&!get('timeline').hidden)
+        get('zones').textContent=['UTC','KST'].map(z=>z+' '+wallTime(ms,z as Zone).slice(0,19).replace('T',' ')).join('\n')
       return ms
     },
     surface(frame:Frame, nav:Navigation) {
       const local=get('solar')
       const site=nav.site
+      if(searchKey&&(!site||signature(frame.ms,nav.anchor,site)!==searchKey)){
+        searchKey=''
+        events.replaceChildren()
+      }
       local.hidden=!site || !get<HTMLInputElement>('showSolar').checked
       get('observatory').hidden=!site
       if(!site || nav.anchor==='Sun') return

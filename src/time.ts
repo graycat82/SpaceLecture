@@ -34,15 +34,29 @@ export function utcTime(wall: string, zone: Zone) {
   return ms
 }
 
+export type Rule={kind:'stop';at:number}|{kind:'loop';start:number;end:number}
+export function accepts(rule:Rule,ms:number,rate:number){
+  const valid=(t:number)=>Number.isInteger(t)&&t>=START&&t<END
+  if(rule.kind==='stop')return valid(rule.at)&&(rule.at-ms)*rate>=0
+  return rule.kind==='loop'&&valid(rule.start)&&valid(rule.end)&&rule.start<rule.end&&ms>=rule.start&&ms<=rule.end
+}
+
 // Measure from an anchor, avoiding incremental rounding at fractional frame rates.
 export class SimulationClock {
-  constructor(private epoch: number, private anchor: number, private rate = 1) {
+  constructor(private epoch: number, private anchor: number, private rate = 1, readonly rule?:Rule) {
     if (!Number.isFinite(epoch + anchor + rate) || epoch < START || epoch >= END)
       throw new RangeError('시각 범위를 확인하세요.')
   }
 
   at(now: number) {
-    const ms = Math.round(this.epoch + (now - this.anchor) * this.rate)
+    const ms = Math.round(this.epoch + Math.max(0, now - this.anchor) * this.rate)
+    const r=this.rule
+    if(r?.kind==='stop' && (ms-r.at)*this.rate>=0 && this.rate!==0)return r.at
+    // Keep the overshoot, even after several complete cycles in either direction.
+    if(r?.kind==='loop' && this.rate!==0 && (this.rate>0?ms>=r.end:ms<=r.start)){
+      const width=r.end-r.start
+      return this.rate>0?r.start+(ms-r.start)%width:r.end-(r.end-ms)%width
+    }
     return Math.min(END - 1, Math.max(START, ms))
   }
 

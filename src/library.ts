@@ -4,11 +4,11 @@ import { download } from './export'
 import { wallTime } from './time'
 
 const storage='spacelecture.bookmarks.v1'
-type Bookmark={name:string;hash:string}
+type Bookmark={name:string;hash:string;solar?:string}
 const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
 
 export function library(current:()=>Lesson|undefined,open:(source:Lesson|LessonId)=>Promise<boolean>,
-  capture:(high:boolean)=>HTMLCanvasElement,notify:(message:string)=>void){
+  partial:(s:Lesson,pose:boolean)=>void, capture:(high:boolean)=>HTMLCanvasElement,notify:(message:string)=>void){
   const menu=get<HTMLSelectElement>('lesson')
   const ids=Object.keys(lessons) as LessonId[]
   for(const id of ids)menu.add(new Option(lessons[id].title,id))
@@ -53,6 +53,7 @@ export function library(current:()=>Lesson|undefined,open:(source:Lesson|LessonI
     if(!Array.isArray(items)||!items.every(i=>typeof i?.name==='string'&&typeof i.hash==='string'))throw Error()
     return items
   }
+  let last=-Infinity
   function edit(change?:(items:Bookmark[])=>void){
     try{
       const items=read()
@@ -60,6 +61,7 @@ export function library(current:()=>Lesson|undefined,open:(source:Lesson|LessonI
         change(items)
         localStorage.setItem(storage,JSON.stringify(items))
       }
+      last=-Infinity
       list.replaceChildren()
       for(const item of items){
         const row=document.createElement('div')
@@ -76,7 +78,22 @@ export function library(current:()=>Lesson|undefined,open:(source:Lesson|LessonI
           const index=entries.findIndex(i=>i.hash===item.hash&&i.name===item.name)
           if(index!==-1)entries.splice(index,1)
         })
-        row.append(link,remove)
+        const saved=decode(item.hash)
+        if(saved){
+          const when=document.createElement('div')
+          when.className='saved'
+          when.dataset.ms=String(saved.ms)
+          when.textContent=['UTC','KST'].map(z=>z+' '+wallTime(saved.ms,z as 'UTC'|'KST').slice(0,19).replace('T',' ')).join('\n')+
+            (saved.pose.site?'\n'+(item.solar||'현지 태양시 미기록'):'')
+          when.append(document.createElement('span'))
+          const date=document.createElement('button'),place=document.createElement('button')
+          date.textContent='날짜만'
+          place.textContent='위치만'
+          date.onclick=()=>partial(saved,false)
+          place.onclick=()=>partial(saved,true)
+          row.append(link,when,date,place)
+        }else row.append(link)
+        row.append(remove)
         list.append(row)
       }
       return true
@@ -89,7 +106,7 @@ export function library(current:()=>Lesson|undefined,open:(source:Lesson|LessonI
     if(!s)return
     const input=get<HTMLInputElement>('label')
     const name=input.value.trim()||bodies[s.pose.selected].name+' · '+wallTime(s.ms,'UTC').slice(0,19).replace('T',' ')+' UTC'
-    if(edit(items=>items.unshift({name,hash:fragment(s)}))){
+    if(edit(items=>items.unshift({name,hash:fragment(s),solar:s.pose.site?get('solar').textContent??undefined:undefined}))){
       input.value=''
       list.scrollTop=0
       notify('이 브라우저에 북마크를 저장했습니다.')
@@ -115,5 +132,13 @@ export function library(current:()=>Lesson|undefined,open:(source:Lesson|LessonI
       await download(image,s,get<HTMLInputElement>('annotate').checked)
       notify('PNG 저장 · '+image.width+' × '+image.height)
     }catch{notify('이미지 저장 실패 · 해상도 또는 지도 로딩 상태를 확인하세요.')}
+  }
+  return (ms:number)=>{
+    if(get('library').hidden||last===Math.floor(ms/1000))return
+    last=Math.floor(ms/1000)
+    for(const line of list.querySelectorAll<HTMLElement>('.saved')){
+      const seconds=Math.round((Number(line.dataset.ms)-ms)/1000)
+      line.querySelector('span')!.textContent='저장 − 현재  '+(seconds>0?'+':'')+seconds.toLocaleString('ko-KR')+'초'
+    }
   }
 }

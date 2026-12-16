@@ -33,7 +33,7 @@ export function solarMask(frame:Frame,world:World,offset=new Vector3()){
 }
 
 // Topocentric airless directions in a body-fixed east/north/up basis.
-function directions(frame:Frame,world:World,site:Site,selected:Target) {
+export function directions(frame:Frame,world:World,site:Site,selected:Target) {
   const axes=localAxes(site.lat,site.lon)
   const origin=surfacePoint(world,site)
   const inv=frame.rotation[world].clone().transpose()
@@ -121,7 +121,7 @@ export function crossing(start:number,stop:number,step:number,height:(ms:number)
 
 type EventResult = {message:string} & ({ms:number;rising:boolean}|{ms?:undefined;rising?:undefined})
 
-export function findEvent(ms:number, direction:1|-1, world:World, site:Site, secondary:boolean, basis:Horizon|boolean, selected=companion(world)):EventResult {
+export function findEvent(ms:number, direction:1|-1, world:World, site:Site, secondary:boolean, basis:Horizon|boolean, selected=companion(world),limit=END-1):EventResult {
   const criterion=typeof basis==='boolean'?(basis?'upper':'center'):basis
   const hour=3600000
   if(secondary && !hasCompanion(world))return {message:'위성 자료 미지원'}
@@ -129,7 +129,7 @@ export function findEvent(ms:number, direction:1|-1, world:World, site:Site, sec
   const days=secondary && selected==='Deimos'?6:isSatellite(world)?(world==='Nereid'?1:Math.ceil(1.2*bodies[world].period)):
     {Mercury:180,Venus:120,Earth:2,Moon:35,Mars:3,Jupiter:1,Saturn:1,Uranus:2,Neptune:2,Pluto:8}[world]
   const span=days*24*hour
-  const end=Math.min(END-1,Math.max(START,ms+direction*span))
+  const end=Math.min(limit,Math.max(START,ms+direction*span))
   const start=ms+direction*1000
   if((end-start)*direction<=0) return {message:'자료 범위 밖'}
   const height=(t:number)=>{
@@ -147,6 +147,7 @@ export function findEvent(ms:number, direction:1|-1, world:World, site:Site, sec
     const labels=secondary?(earth?['월출','월몰']:[bodies[selected].name+' 떠오름',bodies[selected].name+' 저묾']):['일출','일몰']
     return {...event,message:labels[event.rising?0:1]}
   }
+  if(end===limit&&limit<END-1)return {message:'검색 기간 내 추가 교차 없음'}
   if(Math.abs(end-ms)<span) return {message:'자료 범위 부족 · 1900~2100 UTC'}
   if(world==='Earth' && !secondary && Math.abs(site.lat)>65*rad)
     return {message:height(start)>0?'백야 · 48시간 동안 해가 지지 않습니다.':'극야 · 48시간 동안 해가 뜨지 않습니다.'}

@@ -2,7 +2,9 @@ import { overview,members,systemParent,type Group,type Region,type Plane } from 
 import { orbits } from './orbits'
 import { snapshot } from './ephemeris'
 import { angularSize,createCatalog,diameter } from './catalog'
-import { bodies, isSatellite, keys, options, persist, settings, type SceneTarget as Target } from './display'
+import { createGuide } from './guide'
+import { showFacts } from './facts'
+import { guides as surfaceOptions, bodies, isSatellite, keys, options, persist, settings, type SceneTarget as Target } from './display'
 import { createScene } from './scene'
 import { utcTime } from './time'
 import { maskLabel } from './occultation'
@@ -140,7 +142,7 @@ async function start() {
       persist(values)
     }
     label.append(input, options[key])
-    el('#switches').append(label)
+    el(key in surfaceOptions?'#guide-controls':'#switches').append(label)
   }
 
   const time=timeline(initial,params.has('utc'),notify)
@@ -262,9 +264,9 @@ async function start() {
   el('#land').onclick=()=>{remember();nav.land(frame);canvas.focus()}
   const scope=el<HTMLInputElement>('#scope')
   el('#return').onclick=()=>{remember();nav.leave();canvas.focus()}
-  function aim(sign?:1|-1){
+  function aim(sign?:1|-1,instant=frame.ms){
     if(orbitRequest || !nav.site || nav.anchor==='Sun')return
-    const ms=sign?time.find(nav,sign):frame.ms
+    const ms=sign?time.find(nav,sign):instant
     if(ms===undefined)return
     const other=time.watched()
     const view=observe(snapshot(ms),nav.anchor,nav.site,other)
@@ -285,6 +287,14 @@ async function start() {
     scope.checked=true
     panel()
     canvas.focus()
+  }
+  el('#schedule').onclick=()=>{
+    if(orbitRequest||opening){notify('궤도 자료를 기다리는 중입니다.');return}
+    time.schedule(nav,frame.ms,(ms,id)=>{
+      time.selectWatch(id)
+      time.seek(ms)
+      aim(undefined,ms)
+    })
   }
   el('#aim').onclick=()=>aim()
   el('#event').onclick=()=>aim(1)
@@ -368,7 +378,7 @@ async function start() {
     if(e.ctrlKey)return
     if(e.code==='KeyH')toggleMode(true)
     if(e.code==='Space'){
-      if(e.target instanceof Element && e.target.matches('button,input'))return
+      if(e.target instanceof Element && e.target.matches('button,input,summary'))return
       e.preventDefault()
       time.toggle()
     }
@@ -468,7 +478,13 @@ async function start() {
       return image
     }finally{render(0)}
   }
-  library(current,open,capture,notify)
+  const guide=createGuide()
+  const bookmarks=library(current,open,(saved,pose)=>{
+    if(!pose){time.seek(saved.ms);notify('저장 날짜 적용 · 일시정지');return}
+    const live=current()
+    if(live)void open({...live,pose:saved.pose,fov:saved.fov,clock:{...live.clock,watch:saved.clock.watch}},true)
+      .then(ok=>{if(ok)notify('저장 위치 적용 · 현재 시각 유지')})
+  },capture,notify)
   window.addEventListener('hashchange',()=>{
     const s=decode(location.hash)
     if(s)void open(s)
@@ -481,6 +497,7 @@ async function start() {
     const ms=time.at(now)
     const request=orbits.prepare(ms)
     if(request){
+      time.wait(true,ms)
       if(orbitRequest!==request){
         orbitRequest=request
         canvas.setAttribute('aria-busy','true')
@@ -496,6 +513,8 @@ async function start() {
     nav.update(frame,dt,held,time.takeEdit())
     if(!nav.site && scope.checked)scope.checked=false
     const view=render(dt)
+    // An occluder texture may still be pending after the orbit block arrives.
+    time.wait(!view,ms)
     if(!view){
       canvas.setAttribute('aria-busy','true')
       el('#status').textContent='태양 가림 자료를 기다리는 중…'
@@ -516,6 +535,9 @@ async function start() {
       pin.style.top=(1-marker.y)*50+'%'
     }
     time.surface(frame,nav)
+    guide(frame,nav,values,time.watched(),scope.checked)
+    bookmarks(ms)
+    showFacts(frame,nav.selected)
     const id=nav.selected, body=bodies[id], point=nav.site??nav.pin
     const mode=nav.flight?.type??(nav.site?'surface':nav.tracking?'tracking':'space')
     if(!nav.flight)canvas.dataset.target=id

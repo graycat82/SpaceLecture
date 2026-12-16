@@ -62,12 +62,13 @@ export const spinSign=(id:SceneTarget)=>isSatellite(id)?Math.sign(models[id].w[1
 export const parentOf=(id:SceneTarget)=>id==='Moon'?'Earth':isSatellite(id)?bodies[id].parent:'Sun'
 const order:Target[]=['Sun','Mercury','Venus','Earth','Moon','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto']
 export const catalog=order.flatMap<SceneTarget>(id=>[id,...satellites.filter(m=>parentOf(m)===id)])
+export const guides={compass:'동서남북',ticks:'방위·고도 눈금',horizonLine:'지평선',sunPath:'태양 경로',moonPath:'동반 천체 경로'}
 export const options = {
   names: '천체 이름', numbers: '관측 수치', orbit: '공전 궤도', axis: '자전축',
   equator: '적도', grid: '경위선', ecliptic: '황도면', coordinates:'천구 좌표',
   air:'대기', shadow:'구름 그림자', effects:'현상 연출', clouds:'구름', detail:'세부 음영',
   stars:'항성', vivid:'감상용 색 강조', galaxy:'은하수', ultra:'은하수 8K',
-  figures:'별자리 선', constellations:'별자리 이름',
+  figures:'별자리 선', constellations:'별자리 이름', ...guides,
 }
 export type Option = keyof typeof options
 export type Settings = Record<Option, boolean>
@@ -77,6 +78,7 @@ export const storageKey = 'spacelecture.display.v1'
 // Only restore known switches. Hiding the entire interface is session-only.
 export function settings(restore=true): Settings {
   const defaults: Settings = {
+    compass:false,ticks:false,horizonLine:false,sunPath:false,moonPath:false,
     names: true, numbers: true, orbit: false, axis: false, equator: false,
     grid: false, ecliptic: false, stars: true, galaxy: false, figures: false,
     air: true, detail:true, clouds: true, shadow: true,
