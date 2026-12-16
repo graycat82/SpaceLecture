@@ -159,3 +159,18 @@ nav [data-panel=library] { width:auto; padding:0 12px; font-size:13px; gap:7px }
 #stop-tour { position:absolute; top:calc(var(--edge) + 54px); right:var(--edge) }
 @media(max-width:1300px){ #hint { top:78px } }
 @media(max-width:760px){ nav [data-panel=library] { width:36px; padding:0 } }
+
+/* Camera presets and current control mode */
+#explore label { justify-content:space-between }
+#explore select { padding:8px; border-radius:9px }
+#paths { width:100% }
+.regions { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-top:12px }
+.regions button { padding:0 5px; font-size:13px }
+#back-view { padding:0; width:42px }
+#back-view:disabled,.regions button:disabled,#paths option:disabled { opacity:.45; cursor:default }
+@media(max-width:1120px){header .brand {display:none}}
+@media(max-width:900px){header button span {display:none}}
+#locations i { position:absolute; transform-origin:left; height:1px; background:#93d9ff70; pointer-events:none; z-index:-1 }
+#locations i::before { content:''; position:absolute; left:-2px; top:-2px; width:5px; height:5px; background:#def7ff; border-radius:50%; box-shadow:0 0 8px #76cbff }
+#locations button { white-space:nowrap; max-width:138px }
+@media(max-width:1500px){#hint { top:78px }}

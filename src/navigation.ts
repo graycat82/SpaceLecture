@@ -1,6 +1,7 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { bodies,isSatellite, type SceneTarget as Target } from './display'
 import type { snapshot } from './ephemeris'
+import type { Group,overview } from './systems'
 import { fixed, geodetic, localAxes, type Site } from './observer'
 
 export type Frame = ReturnType<typeof snapshot>
@@ -48,7 +49,9 @@ function horizon(site: Site, yaw: number, pitch: number) {
   return look(forward.multiplyScalar(Math.cos(pitch)).addScaledVector(axes.up,Math.sin(pitch)),axes.up)
 }
 
+type Destination=NonNullable<ReturnType<typeof overview>>
 type Transfer = {
+  overview?:Destination
   type: 'fly' | 'land' | 'return'
   elapsed: number; duration: number; dest: Target
   start: Vector3; rotation: Quaternion; site?: Site
@@ -63,6 +66,8 @@ export class Navigation {
   flight?: Transfer
   site?: Site
   pin?: Site
+  group:Group='one'
+  pivot=false
   tracking = false
   private earthView = false
   private yaw = 0
@@ -72,6 +77,7 @@ export class Navigation {
   // Store space poses relative to the anchor, surface headings relative to north.
   pose(){
     return {anchor:this.anchor,selected:this.selected,offset:this.offset.toArray(),
+      group:this.group,pivot:this.pivot,
       rotation:this.rotation.toArray(),site:this.site?{...this.site}:null,
       yaw:this.yaw,pitch:this.pitch,tracking:this.tracking,earthView:this.earthView,speed:this.speed}
   }
@@ -89,6 +95,8 @@ export class Navigation {
     this.tracking=p.tracking
     this.earthView=p.earthView
     this.speed=p.speed
+    this.group=p.group
+    this.pivot=p.pivot
   }
 
   constructor(frame: Frame, id: Target, angle?: number, range=approachRange(id)) {
@@ -117,6 +125,7 @@ export class Navigation {
 
   cancel() {
     this.flight = undefined
+    this.pivot=false
     this.tracking = this.earthView = false
   }
 
@@ -139,6 +148,31 @@ export class Navigation {
     this.selected = id
     this.tracking = track
     this.rotation.copy(look(this.center(f,id)))
+  }
+
+  // Change reference frame without changing the eye or viewing direction.
+  orbitMode(f:Frame,enabled:boolean){
+    if(this.site)return
+    this.cancel()
+    this.pin=undefined
+    if(enabled)this.rebase(f,this.selected)
+    this.pivot=enabled
+  }
+
+  zoom(scale:number){
+    if(!this.pivot)return
+    const id=this.anchor
+    this.offset.setLength(clamp(this.offset.length()*scale,radius(id)+floorHeight(id),1e13))
+  }
+
+  show(f:Frame,goal:Destination){
+    this.cancel()
+    this.pin=this.site=undefined
+    this.rebase(f,goal.anchor)
+    this.selected=goal.anchor
+    this.group=goal.group
+    this.flight={type:'fly',dest:this.anchor,elapsed:0,duration:3.5,overview:goal,
+      start:this.offset.clone(),rotation:this.rotation.clone()}
   }
 
   fly(f: Frame,id: Target) {
@@ -203,6 +237,15 @@ export class Navigation {
   }
 
   turn(dx: number,dy: number) {
+    if(this.pivot){
+      // Rotate both the eye and its basis; even an off-axis target stays put.
+      const q=new Quaternion().setFromAxisAngle(up,-dx)
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-dy))
+      const world=this.rotation.clone().multiply(q).multiply(this.rotation.clone().invert())
+      this.offset.applyQuaternion(world)
+      this.rotation.multiply(q).normalize()
+      return
+    }
     this.cancel()
     if (this.site) {
       this.yaw += dx
@@ -341,7 +384,13 @@ export class Navigation {
     if(this.flight) {
       const flight=this.flight
       const t=Math.min(1,(flight.elapsed+=dt)/flight.duration)
-      if(flight.type==='fly') this.approach(f,flight,t,dt)
+      if(flight.overview){
+        const goal=flight.overview,s=ease(t)
+        const direction=arc(flight.start.clone().normalize(),goal.offset.clone().normalize(),s)
+        this.offset.copy(direction).multiplyScalar(logMix(flight.start.length(),goal.offset.length(),s))
+        this.rotation.slerpQuaternions(flight.rotation,goal.rotation,s)
+        if(t===1)this.pivot=true
+      }else if(flight.type==='fly') this.approach(f,flight,t,dt)
       else this.vertical(f,flight,t)
       if(t===1) this.flight=undefined
     } else if(this.site) {

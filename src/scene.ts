@@ -1,5 +1,5 @@
 import {
-  BackSide, BufferAttribute, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter,
+  BackSide, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter,
   Line, LineBasicMaterial, Matrix4, Mesh, PerspectiveCamera, RedFormat,
   RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, Texture, Vector3,
   WebGLRenderer,
@@ -9,7 +9,8 @@ import { Resolution } from './quality'
 import { createStars, constellationLayer, galaxyLayer, coordinateText, skyGain } from './celestial'
 import { decode } from 'tiff'
 import type { snapshot } from './ephemeris'
-import { OrbitPath } from './orbitPath'
+import { orbitLines } from './orbitLines'
+import { members } from './systems'
 import moonCode from './moon.glsl?raw'
 import { bodies, isSatellite, parentOf, type Settings, type SceneTarget as Target } from './display'
 import { type Navigation, targets, surfacePoint, coordinates } from './navigation'
@@ -121,8 +122,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
   background.renderOrder = -1
   const axis = new Line(new BufferGeometry().setFromPoints([new Vector3(0,-1.31,0),new Vector3(0,1.31,0)]),
     new LineBasicMaterial({ color: 0x96e5ff }))
-  const orbit = new Line(new BufferGeometry(), new LineBasicMaterial({ color: 0x7f9bb3 }))
-  scene.add(background, axis, orbit)
+  const drawOrbits=orbitLines(scene)
+  scene.add(background, axis)
   // Render far to near. Compress distance and radius together so angular size
   // survives the journey between the Sun and a metre-high surface observer.
   const models = targets.map(id => {
@@ -145,13 +146,11 @@ export async function createScene(canvas: HTMLCanvasElement) {
     side:BackSide,depthTest:false,depthWrite:false,
   }))
   // Interleave transparent rings with their parent, behind nearer moons.
-  for(const object of [terrain,axis,orbit,...models.map(m=>m.mesh)])object.material.transparent=true
+  for(const object of [terrain,axis,...models.map(m=>m.mesh)])object.material.transparent=true
   terrain.renderOrder=2*targets.length+3
   scene.add(terrain)
   let figures: Promise<Texture> | undefined
-  const path=new OrbitPath()
-  // Vertices are camera-relative directions, so no stale bounding sphere.
-  orbit.frustumCulled=false
+
 
   const pending = new Map<Target,Promise<void>>()
   const quality=new Resolution()
@@ -386,18 +385,30 @@ export async function createScene(canvas: HTMLCanvasElement) {
     }
     const focalPixels=canvas.height/(2*Math.tan(fov*Math.PI/360))
     const labels=[]
+    const group=members(nav.group,nav.selected)
+    const scoped=nav.group!=='one' && nav.pivot
+    const inView=(id:Target)=>id===nav.selected || group.some(body=>body===id)
+    const neighbours=scoped && blend>0?sorted.filter(item=>inView(item.id)):[]
     // A moon can be nearer to its parent in parent radii than the observer
     // is to the moon in moon radii. Check every large disc along the sightline.
     const foreground=sorted.filter(item=>item.range<35)
     // Keep the whole label clear of a foreground disc, including its edges.
     const labelMargin=2*Math.tan(fov*Math.PI/360)*70/h
     for(const [index,{id,mesh,uniforms,ring,ringInputs,center:p,range:r}] of sorted.entries()){
-      const scale=1+blend*Math.max(0,Math.min(r*.38,Math.max(1.14,r*.012))-1)
+      // Do not let enlarged discs swallow a neighbouring marker in an overview.
+      let limitScale=scoped && !inView(id)?1:r*.38
+      if(scoped && inView(id)){
+        for(const other of neighbours){
+          if(id!==other.id)limitScale=Math.min(limitScale,.4*r*p.angleTo(other.center))
+        }
+      }
+      const scale=1+blend*Math.max(0,Math.min(limitScale,Math.max(1.14,r*.012))-1)
       scales.set(id,scale)
       const size=4*scale/r
       const screen=p.clone().setLength(4).project(camera)
       const visible=screen.z<1 && Math.abs(screen.x)<1.15 && Math.abs(screen.y)<1.15
       if(guides && settings.names && !terrain.visible && visible && r>35 &&
+        (!scoped || inView(id)) &&
         !foreground.some(item=>p.lengthSq()>item.center.lengthSq() &&
           p.angleTo(item.center)<Math.asin(Math.min(1,1/item.range))+labelMargin)){
         labels.push({id,x:(1+screen.x)*w/2,y:(1-screen.y)*h/2,scale})
@@ -469,28 +480,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     axis.scale.copy(selected.mesh.scale)
     axis.quaternion.copy(selected.mesh.quaternion)
     axis.renderOrder=2*targets.length+2
-    orbit.visible=guides && settings.orbit && nav.selected!=='Sun' && !terrain.visible
-    if(orbit.visible && nav.selected!=='Sun') {
-      const id=nav.selected
-      const parent=nav.center(frame,parentOf(id))
-      const samples=path.samples(id,frame.ms,parent,focalPixels)
-      let attr=orbit.geometry.getAttribute('position')
-      if(!attr || attr.count<samples.length){
-        orbit.geometry.dispose()
-        orbit.geometry=new BufferGeometry()
-        attr=new BufferAttribute(new Float32Array(3*2**Math.ceil(Math.log2(samples.length))),3)
-        orbit.geometry.setAttribute('position',attr)
-      }
-      // Add the current parent offset in double precision before GPU upload.
-      const vertex=new Vector3()
-      for(const [i,sample] of samples.entries()){
-        vertex.addVectors(parent,sample.point).setLength(4)
-        attr.setXYZ(i,vertex.x,vertex.y,vertex.z)
-      }
-      attr.needsUpdate=true
-      orbit.geometry.setDrawRange(0,samples.length)
-      orbit.renderOrder=2*targets.length+1
-    }
+    const tracks=drawOrbits(guides && settings.orbit && !terrain.visible?group:[],frame,nav,focalPixels)
     let marker: Vector3 | undefined
     if(nav.pin && guides) {
       const p=surfacePoint(nav.anchor,nav.pin).applyMatrix3(frame.rotation[nav.anchor])
@@ -507,7 +497,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
         segments:mesh.geometry.parameters.widthSegments,
         ringSide:selected.ring?.material.uniforms.eye.value.z,
         shadows:selected.ring?.material.uniforms.count.value,
-        spin:mesh.quaternion.toArray(),
+        spin:mesh.quaternion.toArray(),tracks,
         coverage:local.coverage.value,maps:Object.keys(textures),pose:nav.pose(),
       })
       canvas.dataset.resources=[memory.textures,memory.geometries,render.triangles,render.calls,ratio].join(',')

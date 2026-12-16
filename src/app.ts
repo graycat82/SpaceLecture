@@ -1,3 +1,4 @@
+import { overview,members,systemParent,type Group,type Region,type Plane } from './systems'
 import { orbits } from './orbits'
 import { snapshot } from './ephemeris'
 import { angularSize,createCatalog,diameter } from './catalog'
@@ -14,6 +15,8 @@ import { library } from './library'
 import { exportRatio } from './export'
 
 const icons = {
+  compass:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M16 8l-2 6-6 2 2-6Z',
+  back:'M20 12H4m7-7-7 7 7 7',
   bookmark:'M6 3h12v18l-6-4-6 4Z',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6',
   minimal: 'M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5',
@@ -165,6 +168,73 @@ async function start() {
   if(!shared)await scene.prepare(initialTarget)
   let revision=0
   const held=new Set<string>()
+  // History contains poses, not a second clock. Bookmarks still own their UTC.
+  const back=el<HTMLButtonElement>('#back-view')
+  const paths=el<HTMLSelectElement>('#paths')
+  const plane=el<HTMLSelectElement>('#plane')
+  const history:{scene:Lesson;quality:string;plane:string}[]=[]
+  function remember(){
+    if(nav.flight||opening||orbitRequest)return
+    const scene=current()
+    if(!scene)return
+    history.push({scene,quality:quality.value,plane:plane.value})
+    if(history.length>24)history.shift()
+    back.disabled=false
+  }
+  back.onclick=async()=>{
+    const entry=history.at(-1)
+    if(!entry||opening||orbitRequest)return
+    if(await open(entry.scene,true)){
+      history.pop()
+      back.disabled=!history.length
+      plane.value=entry.plane
+      quality.value=entry.quality
+      scene.quality.set(entry.quality)
+    }
+  }
+  function setPaths(group:Group|'off'){
+    if(group!=='off')nav.group=group
+    el<HTMLInputElement>('#toggle-orbit').checked=values.orbit=group!=='off'
+  }
+  paths.onchange=()=>setPaths(paths.value as Group|'off')
+  const moons=el<HTMLButtonElement>('[data-region=moons]')
+  for(const button of document.querySelectorAll<HTMLButtonElement>('[data-region]')){
+    button.onclick=()=>{
+      const goal=overview(frame,nav.selected,button.dataset.region as Region,plane.value as Plane,canvas.clientWidth/canvas.clientHeight)
+      if(!goal)return
+      remember()
+      revision++
+      held.clear()
+      nav.show(frame,goal)
+      setPaths(goal.group)
+      panel()
+      canvas.focus()
+    }
+  }
+  const free=el<HTMLButtonElement>('#free'),pivot=el<HTMLButtonElement>('#pivot')
+  function cameraMode(enabled:boolean){
+    if(nav.pivot!==enabled||nav.tracking)remember()
+    revision++
+    nav.orbitMode(frame,enabled)
+    panel()
+    canvas.focus()
+  }
+  pivot.onclick=()=>cameraMode(true)
+  free.onclick=()=>cameraMode(false)
+  let controlsKey=''
+  function updateExplorer(){
+    const key=[nav.selected,nav.group,nav.pivot,values.orbit,!!nav.site].join('/')
+    if(key===controlsKey)return
+    controlsKey=key
+    const available=members('moons',nav.selected).length>0
+    moons.disabled=!available
+    moons.textContent=available?bodies[systemParent(nav.selected)].name+' 위성계':'위성계 없음'
+    paths.querySelector<HTMLOptionElement>('[value=moons]')!.disabled=!available
+    paths.value=values.orbit?nav.group:'off'
+    pivot.disabled=free.disabled=!!nav.site
+    pivot.setAttribute('aria-pressed',String(nav.pivot))
+    free.setAttribute('aria-pressed',String(!nav.pivot&&!nav.site))
+  }
   function cancel(){
     revision++
     nav.cancel()
@@ -177,6 +247,7 @@ async function start() {
     try{
       await scene.prepare(id)
       if(token!==revision)return
+      remember()
       nav.pin=undefined
       if(kind==='fly') nav.fly(frame,id)
       else {
@@ -188,9 +259,9 @@ async function start() {
   }
   el('#center').onclick=()=>action(nav.selected,'fly')
   el('#cancel').onclick=cancel
-  el('#land').onclick=()=>{nav.land(frame);canvas.focus()}
+  el('#land').onclick=()=>{remember();nav.land(frame);canvas.focus()}
   const scope=el<HTMLInputElement>('#scope')
-  el('#return').onclick=()=>{nav.leave();canvas.focus()}
+  el('#return').onclick=()=>{remember();nav.leave();canvas.focus()}
   function aim(sign?:1|-1){
     if(orbitRequest || !nav.site || nav.anchor==='Sun')return
     const ms=sign?time.find(nav,sign):frame.ms
@@ -256,10 +327,11 @@ async function start() {
     const hit=nav.pick(frame,scene.ray(e.clientX,e.clientY),scene.displayScale)
     if(hit==='Sun')notify('태양은 외부 관측만 가능합니다.')
   }
-  canvas.ondblclick=()=>{if(nav.pin)nav.land(frame)}
+  canvas.ondblclick=()=>{if(nav.pin)el('#land').click()}
   canvas.onwheel=e=>{
     if(e.ctrlKey)return
     e.preventDefault()
+    if(nav.pivot){nav.zoom(2**(Math.sign(e.deltaY)/4));return}
     nav.speed=Math.max(.05,Math.min(1000,nav.speed*2**(-Math.sign(e.deltaY)/2)))
   }
   window.onblur=()=>held.clear()
@@ -330,22 +402,28 @@ async function start() {
   }
 
   // Load the matching orbit block before replacing the clock and camera together.
-  async function open(source:Lesson|LessonId){
+  async function open(source:Lesson|LessonId,previousView=false){
     if(opening)return false
+    if(!previousView && loading.hidden)remember()
     opening=true
     revision++
     held.clear()
     canvas.setAttribute('aria-busy','true')
     try{
       const item=typeof source==='string'?lessons[source]:undefined
-      const ms=typeof source==='string'?lessons[source].ms:source.ms
+      const ms=previousView?frame.ms:typeof source==='string'?lessons[source].ms:source.ms
       await orbits.prepare(ms)
       const next=snapshot(ms)
       const s=typeof source==='string'?preset(source,next):source
       await scene.prepareView(next,s.pose,s.clock.watch)
       frame=next
       nav.restore(s.pose)
-      time.restore(s.clock,ms)
+      if(!previousView)time.restore(s.clock,ms)
+      else {
+        // Restore observation options without pausing, seeking or changing rate.
+        el<HTMLSelectElement>('#criterion').value=s.clock.horizon??(s.clock.upper?'upper':'center')
+        el<HTMLInputElement>('#showSolar').checked=s.clock.solar
+      }
       time.surface(frame,nav)
       time.selectWatch(s.clock.watch)
       learning=s.learning
@@ -363,7 +441,7 @@ async function start() {
       ui.hidden=false
       ui.classList.remove('minimal')
       canvas.focus()
-      notify(reduced?'장치 한도에 맞춰 은하수를 4K로 조정했습니다.':
+      notify(previousView?'이전 시점 · 현재 시각 유지':reduced?'장치 한도에 맞춰 은하수를 4K로 조정했습니다.':
         item?item.title+' · 재생 ×'+item.rate:'저장한 시각을 복원했습니다. 재생으로 시작하세요.')
       return true
     }catch{
@@ -427,6 +505,7 @@ async function start() {
     }
     canvas.removeAttribute('aria-busy')
     const {height,phase,marker,labels,scale}=view
+    updateExplorer()
     catalog(frame,nav,labels)
     const caption=!learning?'실제 비율':scale>1.001?'학습 ×'+scale.toFixed(2):'학습 · 실제 비율'
     if(study.textContent!==caption)study.textContent=caption
@@ -446,7 +525,7 @@ async function start() {
     const cloud=bodies[nav.anchor].giant
     const status=nav.flight?(cloud && nav.flight.type==='land'?'구름층 접근 중':messages[nav.flight.type]):point?
       (cloud?'구름층 위 관측':nav.site?bodies[nav.anchor].name+' 표면':'착륙 지점')+'　'+degrees(point.lat)+' / '+degrees(point.lon):
-      (nav.tracking?'추적 중':'자유 비행')+'　'+km(nav.velocity(frame))+'/s'
+      nav.pivot?'중심 회전 · 휠로 거리 조절':(nav.tracking?'추적 중':'자유 비행')+'　'+km(nav.velocity(frame))+'/s'
     const viewKey=[id,mode,info,status,learning,Math.floor(ms/1000),values.names,values.numbers,ui.className].join('|')
     if(previous!==viewKey){
       previous=viewKey

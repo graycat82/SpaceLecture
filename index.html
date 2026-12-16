@@ -30,6 +30,8 @@
     <header>
       <div class="brand"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="11"/><ellipse cx="18" cy="18" rx="19" ry="5" transform="rotate(-36 18 18)"/></svg>SpaceLecture</div>
       <button data-panel="search" data-icon="search" aria-label="천체 검색"><span>천체 검색</span></button>
+      <button data-panel="explore" data-icon="compass" aria-label="시점 탐색"><span>시점 탐색</span></button>
+      <button id="back-view" data-icon="back" title="이전 시점 · 현재 시각 유지" aria-label="이전 시점" disabled></button>
       <nav>
         <button data-panel="library" data-icon="bookmark" aria-label="관측 장면"><span>관측 장면</span></button>
         <button id="study" aria-pressed="false" title="학습용 크기 확대">실제 비율</button>
@@ -40,6 +42,30 @@
     </header>
     <output id="equatorial" hidden></output>
     <div id="locations"></div>
+    <section id="explore" hidden>
+      <h2>시점 탐색</h2>
+      <label>관측 방향
+        <select id="plane">
+          <option value="north">황도면 위</option><option value="south">황도면 아래</option>
+          <option value="edge">황도면 측면</option><option value="equator">적도면 위</option>
+          <option value="equatorEdge">적도면 측면</option>
+        </select>
+      </label>
+      <div class="regions">
+        <button data-region="planets">태양계 전체</button><button data-region="moons">위성계</button>
+        <button data-region="inner">내행성계</button><button data-region="outer">외행성계</button>
+      </div>
+      <h3>궤도선</h3>
+      <select id="paths" aria-label="궤도선 범위">
+        <option value="off">숨기기</option><option value="one">선택 천체</option>
+        <option value="planets">행성 전체 · 명왕성 포함</option><option value="moons">선택 위성계</option>
+        <option value="inner">내행성계</option><option value="outer">외행성계</option>
+      </select>
+      <h3>마우스 조작</h3>
+      <div class="regions"><button id="free">자유 비행</button><button id="pivot">선택 중심 회전</button></div>
+      <p>자유 비행에서 휠은 이동 속도를, 중심 회전에서는 거리를 조절합니다. WASD로 자유 비행을 시작합니다.</p>
+      <p>이전 시점은 현재 시각을 유지합니다. 시각까지 복원하려면 관측 장면에 저장하세요.</p>
+    </section>
     <section id="library" hidden>
       <h2>관측 장면</h2>
       <select id="lesson" aria-label="교육용 장면"></select>

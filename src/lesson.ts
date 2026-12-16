@@ -1,3 +1,4 @@
+import { groups } from './systems'
 import { Matrix4, Vector3 } from 'three'
 import { bodies, keys, settings, type Settings } from './display'
 import { floorHeight, Navigation, type Frame } from './navigation'
@@ -32,6 +33,8 @@ export function decode(hash:string):Lesson|undefined{
     if(!vector(offset,3)||!between(Math.hypot(...offset),bodies[anchor].polar,1e14)||
       !vector(rotation,4)||Math.abs(Math.hypot(...rotation)-1)>1e-5||
       !between(yaw,-1e9,1e9)||!between(pitch,-Math.PI/2,Math.PI/2)||!between(speed,.05,1000))return
+    const {group='one',pivot=false}=p
+    if(!groups.includes(group)||typeof pivot!=='boolean'||(pivot&&(site||tracking||earthView||anchor!==selected)))return
     if(earthView&&(anchor!=='Moon'||selected!=='Moon'||site!==null))return
     if(site!==null&&(anchor==='Sun'||!between(site.lat,-Math.PI/2,Math.PI/2)||
       !between(site.lon,-Math.PI,Math.PI)||!between(site.height,floorHeight(anchor),100)))return
@@ -45,7 +48,7 @@ export function decode(hash:string):Lesson|undefined{
     if(![tracking,earthView,learning,fixed,upper,solar,...keys.map(k=>display[k])].every(x=>typeof x==='boolean'))return
     const clean=settings(false)
     for(const key of keys)clean[key]=display[key]
-    return {v,ms,pose:{anchor,selected,offset,rotation,site:site&&{lat:site.lat,lon:site.lon,height:site.height},
+    return {v,ms,pose:{anchor,selected,group,pivot,offset,rotation,site:site&&{lat:site.lat,lon:site.lon,height:site.height},
       yaw,pitch,tracking,earthView,speed},clock:{zone,rate,watch,upper,horizon,solar},display:clean,fov,learning,fixed}
   }catch{return}
 }
