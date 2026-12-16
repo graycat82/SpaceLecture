@@ -63,8 +63,10 @@ const order:Target[]=['Sun','Mercury','Venus','Earth','Moon','Mars','Jupiter','S
 export const catalog=order.flatMap<SceneTarget>(id=>[id,...satellites.filter(m=>parentOf(m)===id)])
 export const options = {
   names: '천체 이름', numbers: '관측 수치', orbit: '공전 궤도', axis: '자전축',
-  equator: '적도', grid: '경위선', ecliptic: '황도면', stars: '별',
-  galaxy: '은하수', figures: '별자리 선', air: '대기', clouds: '구름', shadow: '구름 그림자',
+  equator: '적도', grid: '경위선', ecliptic: '황도면', coordinates:'천구 좌표',
+  air:'대기', shadow:'구름 그림자', effects:'현상 연출', clouds:'구름',
+  stars:'항성', vivid:'감상용 색 강조', galaxy:'은하수', ultra:'은하수 8K',
+  figures:'별자리 선', constellations:'별자리 이름',
 }
 export type Option = keyof typeof options
 export type Settings = Record<Option, boolean>
@@ -77,6 +79,7 @@ export function settings(): Settings {
     names: true, numbers: true, orbit: false, axis: false, equator: false,
     grid: false, ecliptic: false, stars: true, galaxy: false, figures: false,
     air: true, clouds: true, shadow: true,
+    constellations:false, coordinates:false, ultra:false, vivid:false, effects:false,
   }
   try {
     const data = JSON.parse(localStorage.getItem(storageKey) ?? '{}')

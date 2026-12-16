@@ -1,0 +1,434 @@
+[
+  {
+    "hour": 0,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "Polaris",
+    "altitude": 36.9363166,
+    "azimuth": 0.0267267
+  },
+  {
+    "hour": 0,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "Sirius",
+    "altitude": -38.690075,
+    "azimuth": 278.6513522
+  },
+  {
+    "hour": 0,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "GalacticCentre",
+    "altitude": 14.1543511,
+    "azimuth": 145.457507
+  },
+  {
+    "hour": 0,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "Polaris",
+    "altitude": -34.4342328,
+    "azimuth": 0.3372025
+  },
+  {
+    "hour": 0,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "Sirius",
+    "altitude": -32.1271852,
+    "azimuth": 213.7856259
+  },
+  {
+    "hour": 0,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "GalacticCentre",
+    "altitude": 76.5446243,
+    "azimuth": 72.5306241
+  },
+  {
+    "hour": 0,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "Polaris",
+    "altitude": 19.2458249,
+    "azimuth": 348.4139171
+  },
+  {
+    "hour": 0,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "Sirius",
+    "altitude": 49.6662255,
+    "azimuth": 197.6258103
+  },
+  {
+    "hour": 0,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "GalacticCentre",
+    "altitude": -57.8713412,
+    "azimuth": 103.4027374
+  },
+  {
+    "hour": 0,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "Polaris",
+    "altitude": 4.7914648,
+    "azimuth": 329.8250058
+  },
+  {
+    "hour": 0,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "Sirius",
+    "altitude": 0.0587854,
+    "azimuth": 223.3760535
+  },
+  {
+    "hour": 0,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "GalacticCentre",
+    "altitude": 8.7900113,
+    "azimuth": 90.6083521
+  },
+  {
+    "hour": 6,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "Polaris",
+    "altitude": 37.5879037,
+    "azimuth": 0.7951385
+  },
+  {
+    "hour": 6,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "Sirius",
+    "altitude": -51.7514936,
+    "azimuth": 67.1246467
+  },
+  {
+    "hour": 6,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "GalacticCentre",
+    "altitude": 7.9547162,
+    "azimuth": 223.6124577
+  },
+  {
+    "hour": 6,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "Polaris",
+    "altitude": -33.5863978,
+    "azimuth": 0.6778514
+  },
+  {
+    "hour": 6,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "Sirius",
+    "altitude": -13.1506902,
+    "azimuth": 120.8689907
+  },
+  {
+    "hour": 6,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "GalacticCentre",
+    "altitude": 26.8076965,
+    "azimuth": 251.7027366
+  },
+  {
+    "hour": 6,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "Polaris",
+    "altitude": 18.5543993,
+    "azimuth": 347.3102618
+  },
+  {
+    "hour": 6,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "Sirius",
+    "altitude": 48.5687558,
+    "azimuth": 201.2149096
+  },
+  {
+    "hour": 6,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "GalacticCentre",
+    "altitude": -54.6598824,
+    "azimuth": 102.3023865
+  },
+  {
+    "hour": 6,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "Polaris",
+    "altitude": -44.5121572,
+    "azimuth": 330.2801932
+  },
+  {
+    "hour": 6,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "Sirius",
+    "altitude": -27.315455,
+    "azimuth": 167.9201529
+  },
+  {
+    "hour": 6,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "GalacticCentre",
+    "altitude": 74.834083,
+    "azimuth": 336.6842533
+  },
+  {
+    "hour": 12,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "Polaris",
+    "altitude": 38.1964528,
+    "azimuth": 359.9659299
+  },
+  {
+    "hour": 12,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "Sirius",
+    "altitude": 16.207173,
+    "azimuth": 127.0143721
+  },
+  {
+    "hour": 12,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "GalacticCentre",
+    "altitude": -56.9748591,
+    "azimuth": 273.6071792
+  },
+  {
+    "hour": 12,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "Polaris",
+    "altitude": -33.3048699,
+    "azimuth": 359.661433
+  },
+  {
+    "hour": 12,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "Sirius",
+    "altitude": 58.8922328,
+    "azimuth": 63.8442982
+  },
+  {
+    "hour": 12,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "GalacticCentre",
+    "altitude": -25.7632886,
+    "azimuth": 193.7898311
+  },
+  {
+    "hour": 12,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "Polaris",
+    "altitude": 17.8024763,
+    "azimuth": 346.2562114
+  },
+  {
+    "hour": 12,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "Sirius",
+    "altitude": 47.2849308,
+    "azimuth": 204.5766661
+  },
+  {
+    "hour": 12,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "GalacticCentre",
+    "altitude": -51.4361593,
+    "azimuth": 101.4002334
+  },
+  {
+    "hour": 12,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "Polaris",
+    "altitude": -36.2663208,
+    "azimuth": 35.9014313
+  },
+  {
+    "hour": 12,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "Sirius",
+    "altitude": 20.8597699,
+    "azimuth": 131.343077
+  },
+  {
+    "hour": 12,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "GalacticCentre",
+    "altitude": -2.5741198,
+    "azimuth": 265.8943812
+  },
+  {
+    "hour": 18,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "Polaris",
+    "altitude": 37.5343567,
+    "azimuth": 359.205743
+  },
+  {
+    "hour": 18,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "Sirius",
+    "altitude": 25.4790819,
+    "azimuth": 219.7278209
+  },
+  {
+    "hour": 18,
+    "body": "Earth",
+    "lat": 37.5665,
+    "lon": 126.978,
+    "name": "GalacticCentre",
+    "altitude": -46.3762125,
+    "azimuth": 94.4738274
+  },
+  {
+    "hour": 18,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "Polaris",
+    "altitude": -34.1523177,
+    "azimuth": 359.3205952
+  },
+  {
+    "hour": 18,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "Sirius",
+    "altitude": 32.8600106,
+    "azimuth": 271.1771564
+  },
+  {
+    "hour": 18,
+    "body": "Earth",
+    "lat": -33.8688,
+    "lon": 151.2093,
+    "name": "GalacticCentre",
+    "altitude": 5.423539,
+    "azimuth": 121.4533999
+  },
+  {
+    "hour": 18,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "Polaris",
+    "altitude": 16.9931705,
+    "azimuth": 345.2547554
+  },
+  {
+    "hour": 18,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "Sirius",
+    "altitude": 45.831535,
+    "azimuth": 207.6992082
+  },
+  {
+    "hour": 18,
+    "body": "Moon",
+    "lat": 0,
+    "lon": 0,
+    "name": "GalacticCentre",
+    "altitude": -48.2030588,
+    "azimuth": 100.6516014
+  },
+  {
+    "hour": 18,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "Polaris",
+    "altitude": 11.6395098,
+    "azimuth": 23.5348439
+  },
+  {
+    "hour": 18,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "Sirius",
+    "altitude": 61.7337044,
+    "azimuth": 195.9570321
+  },
+  {
+    "hour": 18,
+    "body": "Mars",
+    "lat": -17.15344,
+    "lon": 158.05771,
+    "name": "GalacticCentre",
+    "altitude": -69.6413565,
+    "azimuth": 175.9833121
+  }
+]

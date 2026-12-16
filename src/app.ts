@@ -61,7 +61,22 @@ async function start() {
   el('#hide').onclick = () => toggleMode(true)
   el('#minimal').onclick = () => toggleMode(false)
   canvas.addEventListener('maperror', () => notify('일부 지도를 불러오지 못했습니다.'))
+  function skyNote(){
+    const mode=values.vivid?'감상 모드 · 별빛과 은하수 색을 강조합니다.':'관측 모드 · J2000 고정 천구입니다.'
+    const status=canvas.dataset.galaxy
+    const quality=!values.galaxy?'':status==='error'?'은하수 로드 실패':status==='8k'?'은하수 8K':
+      status==='4k'?(values.ultra?'은하수 4K 대체 표시':'은하수 4K'):'은하수 로드 중'
+    el('#sky-note').textContent=(quality?quality+' · ':'')+mode+' 항성의 장기 고유운동과 시차는 생략합니다.'
+    el('#effect-note').hidden=!values.effects
+  }
+  new MutationObserver(skyNote).observe(canvas,{attributes:true,attributeFilter:['data-galaxy']})
+  skyNote()
   for (const key of keys) {
+    if(key==='air'||key==='stars'){
+      const heading=document.createElement('h3')
+      heading.textContent=key==='air'?'천체 표현':'밤하늘'
+      el('#switches').append(heading)
+    }
     const label = document.createElement('label')
     const input = document.createElement('input')
     input.type = 'checkbox'
@@ -71,6 +86,12 @@ async function start() {
       values[key] = input.checked
       if(key==='names') el('#name').hidden=!values.names
       if(key==='numbers') el('#numbers').hidden=!values.numbers
+      if(key==='ultra' && input.checked){
+        values.galaxy=true
+        el<HTMLInputElement>('#toggle-galaxy').checked=true
+      }
+      if(key==='effects' && input.checked)notify('현상 연출 · 해당 시각의 실측 자료가 아닙니다.')
+      skyNote()
       persist(values)
     }
     label.append(input, options[key])

@@ -4,6 +4,8 @@ import {
   RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, Texture, Vector3,
   WebGLRenderer,
 } from 'three'
+import { phenomena } from './phenomena'
+import { createStars, constellationLayer, galaxyLayer, coordinateText, skyGain } from './celestial'
 import { decode } from 'tiff'
 import { AstroTime } from 'astronomy-engine'
 import { primaryPositions, snapshot } from './ephemeris'
@@ -24,9 +26,9 @@ const pole = new Vector3(0, 0, 1)
 const root = import.meta.env.BASE_URL + 'maps/'
 
 // Decode to a bounded GPU size. Masks contain scalar data rather than sRGB colour.
-async function load(file: string, mask = false) {
+async function load(file: string, mask = false, signal?:AbortSignal) {
   let texture: Texture
-  const response = await fetch(root + file)
+  const response = await fetch(root + file,{signal})
   if (!response.ok) throw new Error(file)
   if (file.endsWith('.tif')) {
     // Deflate + horizontal prediction in the RGB ocean mask. Keep one channel.
@@ -41,7 +43,7 @@ async function load(file: string, mask = false) {
     texture.needsUpdate = true
   } else {
     const bitmap = await createImageBitmap(await response.blob(), {
-      imageOrientation: 'flipY', ...(file.startsWith('2k') || file.startsWith('PIA') ? {} : { resizeWidth: 4096, resizeHeight: 2048 }),
+      imageOrientation: 'flipY', ...(file.startsWith('2k') || file.startsWith('PIA') || file.startsWith('milkyway-') ? {} : { resizeWidth: 4096, resizeHeight: 2048 }),
     })
     texture = new Texture(bitmap)
     texture.flipY = false
@@ -77,7 +79,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
   camera.up.copy(pole)
   const [day, night, cloudsMap, ocean, stars] = await Promise.all([
     load(bodies.Earth.file), load('2k_earth_nightmap.jpg'), load('8k_earth_clouds.jpg', true),
-    load('2k_earth_specular_map.tif', true), load('starmap_4k.jpg'),
+    load('2k_earth_specular_map.tif', true), createStars(),
   ])
   const textures: Partial<Record<Target,Texture>> = {Earth:day}
   // Shared shadow calculation, independent uniforms for each coordinate frame.
@@ -91,7 +93,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     ...lighting(), visibility:{value:1},
     body: { value: 0 }, surface: { value: day }, nightMap: { value: night },
     cloudsMap: { value: cloudsMap }, oceanMap: { value: ocean },
-    sky: { value: stars }, patterns: { value: null as Texture | null },
+    sky: { value: null as Texture|null }, patterns: { value: null as Texture | null },
     exposure: { value: 1.2 }, drift: { value: 0 }, radiusSin: { value: 0 },
     center: { value: new Vector3() }, light: { value: new Vector3() }, sunlight: { value: new Vector3() },
     solarDirection: { value: new Vector3() }, solarRadius: { value: 0 },
@@ -99,8 +101,13 @@ export async function createScene(canvas: HTMLCanvasElement) {
     localLight: { value: new Vector3() },
     air: { value: true }, clouds: { value: true }, shadow: { value: true },
     equator: { value: false }, grid: { value: false }, ecliptic: { value: false },
-    stars: { value: true }, galaxy: { value: false }, figures: { value: false },
+    skyGain:{value:1}, vivid:{value:false}, coordinates:{value:false}, galaxy: { value: false }, figures: { value: false },
   }
+  scene.add(stars)
+  const drawEffects=phenomena(scene)
+  const drawNames=constellationLayer(scene)
+  const galaxy=galaxyLayer(canvas,renderer.capabilities.maxTextureSize,load,u.sky)
+  const readout=document.getElementById('equatorial')!
   const globe = new Mesh(new SphereGeometry(1, 192, 128), new ShaderMaterial({
     uniforms: u, fragmentShader: profile+shadowCode+moonCode+surface, vertexShader: `
       varying vec3 offsetEye;
@@ -243,7 +250,31 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const goal=target==='Sun'?1:1.64-.52*phase
     u.exposure.value=fixedExposure?1.25:goal+(u.exposure.value-goal)*Math.exp(-dt*4)
     u.drift.value=(frame.ms/86400000*.022)%1
-    for (const key of ['air','clouds','shadow','stars','galaxy'] as const) u[key].value=settings[key]
+    // Night adaptation depends on local solar altitude, eclipse and lunar phase.
+    const moon=frame.centers.Moon.clone().sub(eye)
+    const moonlit=nav.site && nav.anchor==='Earth'
+      ? Math.max(0,moon.normalize().dot(up))*(1-moon.dot(u.solarDirection.value))*.5 : 0
+    const haze=nav.site?u.airBlend.value:0
+    const opaque=target==='Titan'||target==='Venus'
+    const gain=skyGain(up.dot(u.solarDirection.value),u.visibility.value,haze,moonlit,opaque)*(target==='Sun'?.12:1)
+    u.skyGain.value=gain
+    u.vivid.value=settings.vivid
+    u.coordinates.value=guides&&settings.coordinates
+    readout.hidden=!u.coordinates.value
+    if(!readout.hidden){
+      const text=coordinateText(camera.getWorldDirection(new Vector3()))
+      if(readout.textContent!==text)readout.textContent=text
+    }
+    stars.visible=settings.stars&&gain>.001
+    const star=stars.material.uniforms
+    star.gain.value=gain*(settings.vivid?1.45:.85)
+    star.sunDir.value.copy(u.solarDirection.value)
+    star.vivid.value=settings.vivid
+    star.pixelRatio.value=ratio
+    drawNames(camera,h,guides&&settings.constellations)
+    galaxy(settings.galaxy,settings.ultra)
+    u.galaxy.value=!!u.sky.value
+    for (const key of ['air','clouds','shadow'] as const) u[key].value=settings[key]
     for (const key of ['equator','grid','ecliptic','figures'] as const) u[key].value=guides && settings[key]
     if (u.figures.value && !figures) {
       figures=load('constellation_figures.jpg',true)
@@ -334,6 +365,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
       uniforms.sunlight.value.copy(light).transformDirection(camera.matrixWorldInverse)
       uniforms.localLight.value.copy(light).applyQuaternion(mesh.quaternion.clone().invert())
     }
+    const discPixels=h*ratio/(2*Math.tan(fov*Math.PI/360)*selected.range)
+    drawEffects(nav.selected,selected.mesh,selected.uniforms.localLight.value,discPixels,
+      settings.effects&&!terrain.visible&&!nav.site&&!learning,dt)
     axis.visible=guides && settings.axis && !terrain.visible
     axis.position.copy(selected.mesh.position)
     axis.scale.copy(selected.mesh.scale)

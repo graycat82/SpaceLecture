@@ -1,6 +1,7 @@
 varying vec3 direction;
 uniform sampler2D sky, patterns;
-uniform bool stars, galaxy, figures, air, ecliptic;
+uniform float skyGain;
+uniform bool coordinates, vivid, galaxy, figures, air, ecliptic;
 uniform float radiusSin, exposure;
 uniform vec3 center, light;
 uniform vec3 solarDirection, zenith;
@@ -12,11 +13,24 @@ void main(){
   // NASA equatorial maps: RA increases to the left, 0h at the centre.
   vec2 uv=vec2(.5-atan(ray.y,ray.x)/(2.*PI), .5+asin(clamp(ray.z,-1.,1.))/PI);
   vec3 color = vec3(.0008,.0014,.0032);
-  vec3 field = texture2D(sky,uv).rgb;
-  vec3 diffuse = textureLod(sky,uv,5.).rgb;
-  if(stars) color += pow(max(field-diffuse,vec3(0.)),vec3(1.65))*(body==2?.045:.34);
-  if(galaxy) color += diffuse*.37;
-  if(figures) color += texture2D(patterns,uv).r*vec3(.16,.45,.76);
+  // Wrap derivatives at RA 12h to avoid a blurred seam.
+  vec2 dx=dFdx(uv),dy=dFdy(uv);
+  dx.x-=round(dx.x);
+  dy.x-=round(dy.x);
+  if(galaxy){
+    vec3 field=textureGrad(sky,uv,dx,dy).rgb;
+    float glare=1.-.98*smoothstep(.87,1.,dot(ray,solarDirection));
+    if(vivid)field=max(vec3(0.),mix(vec3(dot(field,vec3(.21,.72,.07))),field,1.65));
+    color+=field*skyGain*glare*(vivid?.42:.135);
+  }
+  if(coordinates){
+    vec2 grid=uv*vec2(24.,12.);
+    vec2 width=max(vec2(.000001),(abs(dx)+abs(dy))*vec2(24.,12.));
+    vec2 dist=abs(fract(grid+.5)-.5)/width;
+    float line=1.-smoothstep(.18,1.,min(dist.x,dist.y));
+    color+=vec3(.033,.104,.16)*line;
+  }
+  if(figures) color += textureGrad(patterns,uv,dx,dy).r*vec3(.16,.45,.76);
   float plane = dot(ray,vec3(0.,-.397777,.917482));
   if(ecliptic) color += vec3(.78,.35,.09)*(1.-smoothstep(.0004,.0014,abs(plane)));
   vec3 radial = ray-center*dot(ray,center);
