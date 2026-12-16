@@ -1,0 +1,25 @@
+* { box-sizing: border-box }
+body { margin: 0; color: #ecf6ff; background: radial-gradient(ellipse at 30% 43%,#0c1d31,#040910 72%); font: 15px/1.55 system-ui,sans-serif; font-variant-numeric: tabular-nums }
+header,footer { position: absolute; left: 4vw; right: 4vw; color: #94aabd; font-size: 13px }
+header,div,h2 { display: flex; justify-content: space-between; align-items: center }
+header { top: 4vh }
+strong { font-size: 20px; letter-spacing: -.7px; color: white }
+footer { bottom: 4vh }
+main { height: 100vh; display: grid; grid-template-columns: 1fr min(31vw,390px); padding-right: 6vw; align-items: center }
+canvas { width: 100%; height: 76vh; min-width: 0 }
+aside { padding: 12px }
+small { letter-spacing: 2px; color: #85deee }
+h1 { font-size: clamp(24px,2.2vw,36px); margin: 6px 0; letter-spacing: -.05em }
+p,div,dt,h2 span,label { color: #9cb0c3; font-weight: 400 }
+p { margin: 0 0 4vh }
+output { display: block; font-size: 25px; color: #ffd293 }
+input { width: 100%; margin: 14px 0 0; accent-color: #ffd293 }
+div { font-size: 12px }
+h2 { font-size: 14px; border-bottom: 1px solid #ffffff25; margin-top: 4vh; padding-bottom: 8px }
+dl { display: grid; grid-template-columns: auto 1fr; row-gap: 8px }
+dd { text-align: right }
+@media(max-width: 760px), (max-height: 620px) {
+  main { display: block; padding: 72px 4vw; height: auto }
+  canvas { height: 45vh }
+  footer { position: static; padding: 4vw }
+}
