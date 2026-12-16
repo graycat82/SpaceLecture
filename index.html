@@ -3,26 +3,53 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>SpaceLecture · 지구 관측 기준점</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2347bdd4'/%3E%3C/svg%3E">
+  <title>SpaceLecture · 태양계 관측</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%238edfff'/%3E%3C/svg%3E">
 </head>
 <body>
-  <header><strong>SpaceLecture</strong><time></time></header>
-  <main>
-    <canvas aria-label="지구 타원체와 서울 기준점"></canvas>
-    <aside>
-      <small>01 &nbsp; / &nbsp; EARTH</small>
-      <h1>지구 관측 기준점</h1>
-      <p id="site"></p>
-      <label for="zoom">관측 고도</label>
-      <output for="zoom"></output>
-      <input id="zoom" type="range" min="0" max="1000" aria-label="로그 눈금 관측 고도">
-      <div><span>눈높이</span><span>해왕성 거리</span></div>
-      <h2>지구 중심에서의 거리 <span>km</span></h2>
-      <dl></dl>
-    </aside>
+  <canvas tabindex="0" aria-label="천체 관측 · 드래그로 회전, 휠로 확대"></canvas>
+  <div id="loading" role="status">천체 지도 불러오는 중…</div>
+  <main hidden>
+    <header>
+      <div class="brand"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="11"/><ellipse cx="18" cy="18" rx="19" ry="5" transform="rotate(-36 18 18)"/></svg>SpaceLecture</div>
+      <button data-panel="search" data-icon="search" aria-label="천체 검색"><span>천체 검색</span></button>
+      <nav>
+        <button id="minimal" data-icon="minimal" title="최소 표시" aria-label="최소 표시"></button>
+        <button id="hide" data-icon="eye" title="전체 숨김 (H)" aria-label="전체 숨김"></button>
+        <button data-panel="settings" data-icon="settings" title="표시 설정" aria-label="표시 설정"></button>
+      </nav>
+    </header>
+    <section id="search" hidden>
+      <input type="search" placeholder="이름으로 검색" aria-label="천체 이름">
+      <div id="results"></div>
+    </section>
+    <section id="settings" hidden>
+      <h2>표시 설정</h2><div id="switches"></div>
+      <p>H · 화면 숨김 및 복원<br>드래그 / A D · 회전　휠 / W S · 확대<br>Space · 재생 및 정지</p>
+      <a href="credits.html" target="_blank" rel="noopener">지도 출처와 이용 조건 ↗</a>
+    </section>
+    <section id="info" hidden>
+      <h2></h2><dl></dl>
+      <p id="description"></p>
+      <button id="center" data-icon="center">기본 시점으로</button>
+    </section>
+    <div id="selection">
+      <div id="name"><small></small><h1></h1></div>
+      <div id="numbers"></div>
+      <button data-panel="info" data-icon="info" aria-label="천체 정보">천체 정보</button>
+    </div>
+    <div id="clock">
+      <button id="play" data-icon="pause" aria-label="일시정지"></button>
+      <input type="datetime-local" step="1" aria-label="한국 표준시">
+      <span>KST</span>
+      <select aria-label="시간 배속">
+        <option value="1">실시간</option><option value="3600">1시간 / 초</option>
+        <option value="86400">1일 / 초</option><option value="2629746">1개월 / 초</option>
+      </select>
+      <button id="now" aria-label="현재 시각">현재</button>
+    </div>
+    <div id="hint" role="status"></div>
   </main>
-  <footer>J2000 &nbsp; / &nbsp; 기하 위치 · 기준 타원체</footer>
-  <script type="module" src="/src/main.ts"></script>
+  <script type="module" src="/src/app.ts"></script>
 </body>
 </html>

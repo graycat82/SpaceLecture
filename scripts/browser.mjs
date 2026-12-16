@@ -15,7 +15,7 @@ try {
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
   page.on('response', r => { if (r.status() >= 400) errors.push(r.url()) })
-  await page.goto(server.resolvedUrls.local[0])
+  await page.goto(new URL('precision.html', server.resolvedUrls.local[0]).href)
   await page.waitForSelector('dd:not(:empty)', { timeout: 10000 })
   await page.screenshot({ path: dir + '/orbit.png' })
   const result = await page.evaluate(async () => {

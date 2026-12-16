@@ -7,11 +7,13 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run --pool=threads --disableConsoleIntercept",
     "preview": "vite preview",
-    "verify:browser": "node scripts/browser.mjs"
+    "verify:browser": "node scripts/browser.mjs",
+    "verify:scene": "node scripts/scene.mjs"
   },
   "dependencies": {
     "astronomy-engine": "^2.1.19",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "tiff": "^7.1.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

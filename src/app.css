@@ -1,0 +1,67 @@
+* { box-sizing: border-box }
+:root { color-scheme:dark; font: 14px/1.5 system-ui,"Malgun Gothic",sans-serif; color:#f4f8ff; font-variant-numeric:tabular-nums; --edge:clamp(18px,3vw,54px); --glass:rgba(10,17,27,.89); --line:1px solid #cce6ff26 }
+body { background:#010306; margin:0; overflow:hidden }
+[hidden] { display:none!important }
+canvas,main { position:fixed; inset:0; width:100%; height:100% }
+canvas { outline:none; cursor:grab; touch-action:none }
+canvas:active { cursor:grabbing }
+main { pointer-events:none; background:linear-gradient(#01050b70,transparent 19%,transparent 66%,#0205099e) }
+button,select,input,section,#clock { pointer-events:auto; font:inherit; color:inherit }
+button,select { cursor:pointer }
+button,.brand,nav,header,#clock { display:flex; align-items:center; gap:10px }
+button,#clock,section,#hint { background:var(--glass); border:var(--line); border-radius:12px; box-shadow:0 5px 22px #0003 }
+button { padding:0 14px; height:42px; justify-content:center; font-weight:500 }
+button:hover,button[aria-expanded=true],button[aria-pressed=true] { background:#213547; border-color:#98d8ff85 }
+svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round }
+header { position:absolute; inset:var(--edge) var(--edge) auto; gap:28px }
+.brand { font-size:19px; letter-spacing:-.6px; font-weight:650; text-shadow:0 2px 9px black }
+.brand svg { width:32px; height:32px; color:#9edffe }
+nav { margin-left:auto; gap:7px }
+nav button,#play { width:42px; padding:0 }
+section { position:absolute; top:calc(var(--edge) + 54px); right:var(--edge); padding:20px; width:310px; max-width:90vw; max-height:calc(100dvh - var(--edge) - 155px); overflow:auto; z-index:2; border-radius:17px; backdrop-filter:blur(18px) }
+#search { left:var(--edge) }
+input[type=search] { width:100%; padding:10px; background:#070e16; border:var(--line); border-radius:8px; margin-bottom:8px }
+#results button { width:100%; justify-content:flex-start; background:none; border:0; box-shadow:none }
+#results button:hover { background:#ffffff12 }
+#results button:before { content:''; background:radial-gradient(circle at 30% 30%,#b6edff,#1b5997 52%,#081528); width:23px; height:23px; border-radius:50% }
+#results button[data-body=Moon]:before { filter:grayscale(1) }
+#results button[data-body=Sun]:before { background:radial-gradient(#fff9c4,#ffa134) }
+h2 { font-size:17px; margin:0 0 14px }
+p,dt,#clock span { color:#bac7d8 }
+p,a { font-size:13px; line-height:1.8 }
+a,small { color:#9cdbff }
+dl { display:grid; grid-template-columns:auto 1fr; row-gap:10px }
+dd { margin:0; text-align:right }
+#switches { display:grid; grid-template-columns:1fr 1fr; gap:3px }
+label { display:flex; align-items:center; gap:5px; min-height:36px; cursor:pointer }
+input { accent-color:#98ddff }
+#selection { position:absolute; left:var(--edge); bottom:calc(var(--edge) + 64px); text-shadow:0 1px 5px #000,0 0 15px #000 }
+small { letter-spacing:3px; font-weight:600; font-size:12px }
+h1 { font-size:clamp(34px,3.5vw,62px); line-height:1.2; font-weight:550; letter-spacing:-2px; margin:3px 0 12px }
+#numbers { margin-bottom:17px; font-size:15px }
+#clock,#hint,#loading { position:absolute; left:50%; transform:translateX(-50%); white-space:nowrap }
+#clock { bottom:24px; padding:6px 10px; gap:8px; border-radius:17px }
+#clock button,#clock input,#clock select { border:0; box-shadow:none; background:transparent; padding:0 5px; height:36px; width:auto }
+#clock button:hover { background:#ffffff18 }
+#clock span { font-size:11px; padding-right:12px; border-right:var(--line) }
+#clock select { font-size:13px }
+option { background:#101b29 }
+#hint,#loading { top:var(--edge); padding:10px 16px; font-size:13px }
+#hint:empty { display:none }
+.minimal header,.minimal #numbers,.minimal #selection button,.minimal #clock :is(button,select) { display:none }
+.minimal #selection { bottom:24px }
+.minimal h1 { font-size:24px; margin:0 }
+.minimal #name { display:block }
+@media(max-width:1100px) {
+  #hint { top:86px }
+  header { gap:12px }
+}
+@media(max-width:720px) {
+  .brand,header button span { display:none }
+  #clock { gap:2px; padding:4px; max-width:96vw }
+  #clock span,#now { display:none }
+  #clock input { min-width:0; font-size:12px }
+  .minimal #selection { bottom:90px }
+  #selection { bottom:98px }
+  section { width:calc(100vw - 2 * var(--edge)) }
+}
