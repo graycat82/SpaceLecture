@@ -17,6 +17,8 @@
     "verify:release": "node scripts/release.mjs",
     "verify:recovery": "node scripts/recovery.mjs",
     "verify:endurance": "node scripts/endurance.mjs",
+    "verify:surface": "node scripts/surface.mjs",
+    "verify:surface-cycles": "node scripts/surface-cycles.mjs",
     "verify:appearance": "node scripts/appearance.mjs",
     "verify:motion": "node scripts/motion.mjs",
     "verify:landmarks": "node scripts/landmarks.mjs",

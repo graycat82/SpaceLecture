@@ -138,7 +138,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     if(ring)scene.add(ring)
     return {id,mesh,uniforms,ring,ringInputs}
   })
-  const local = { ...u, inverse:{value:new Matrix4()}, origin:{value:new Vector3()},
+  const local = { ...u, coverage:{value:0}, wave:{value:0}, layers:{value:new Vector3()}, inverse:{value:new Matrix4()}, origin:{value:new Vector3()},
     c:{value:0}, middle:{value:1}, polar:{value:1}, anchorMeters:{value:new Vector3()} }
   const terrain = new Mesh(background.geometry,new ShaderMaterial({
     uniforms:local,vertexShader:background.material.vertexShader,fragmentShader:profile+shadowCode+moonCode+ground,
@@ -230,7 +230,10 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const mask=maskAt(frame,nav.anchor,eye,solar)
     const masks=mask.blockers
     u.visibility.value=u.opaqueVisibility.value=1-mask.fraction
-    if(nav.site && bodies[nav.anchor].ring){
+    // Use the same geodetic normal and height on both sides of touchdown.
+    const site=nav.site??(nav.flight?.site?coordinates(nav.anchor,
+      nav.offset.clone().applyMatrix3(frame.rotation[nav.anchor].clone().transpose())):undefined)
+    if(site && bodies[nav.anchor].ring){
       const inv=frame.rotation[nav.anchor].clone().transpose()
       u.visibility.value*=ringLight(nav.anchor,nav.offset.clone().applyMatrix3(inv),solar.clone().applyMatrix3(inv)).transmission
     }
@@ -243,17 +246,17 @@ export async function createScene(canvas: HTMLCanvasElement) {
     // Bend visible discs towards the zenith near the terrestrial horizon.
     // Keep the actual shadow geometry and the clock independent of rendering.
     const up=new Vector3(0,0,1)
-    if(nav.site) {
-      const {lat,lon}=nav.site
+    if(site) {
+      const {lat,lon}=site
       up.set(Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat))
         .applyMatrix3(frame.rotation[nav.anchor])
     }
     const sorted = models.map(model=>{
       const center=model.id==='Sun'?solar.clone():
         blockerCenter(frame,nav.anchor,model.id,eye).clone().sub(frame.centers[nav.anchor]).sub(nav.offset)
-      if(nav.site && nav.anchor==='Earth' && settings.air && model.id!=='Earth'){
+      if(site && nav.anchor==='Earth' && settings.air && model.id!=='Earth'){
         const elevation=Math.asin(Math.max(-1,Math.min(1,up.dot(center)/center.length())))
-        const bend=refraction(nav.site.height,elevation)
+        const bend=refraction(site.height,elevation)
         center.applyAxisAngle(center.clone().cross(up).normalize(),bend)
       }
       return {...model,center,range:center.length()/bodies[model.id].radius}
@@ -263,7 +266,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const study=learning && !nav.site && !nav.flight && !nav.pin && u.visibility.value>=1
     blend+=((study?1:0)-blend)*(1-Math.exp(-dt*9))
     if(Math.abs(blend-Number(study))<.001)blend=Number(study)
-    const nearest=sorted.reduce((x,y)=>x.range<y.range?x:y)
+    const nearest=site?sorted.find(x=>x.id===nav.anchor)!:sorted.reduce((x,y)=>x.range<y.range?x:y)
     const {id:target,center,range}=nearest
     const selected=sorted.find(item=>item.id===nav.selected)!
     u.center.value.copy(center).normalize()
@@ -275,9 +278,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
     u.solarPole.value.copy(pole).applyMatrix3(frame.rotation.Sun)
     u.solarRadius.value=bodies.Sun.radius/solar.length()
     u.solarDirection.value.copy(solar).normalize()
-    if(nav.site)u.zenith.value.copy(up)
+    if(site)u.zenith.value.copy(up)
     else u.zenith.value.copy(u.center.value).negate()
-    const altitude=nav.site?.height??(range-1)*bodies[target].radius
+    const altitude=site?.height??(range-1)*bodies[target].radius
     u.airBlend.value=settings.air && !['Moon','Sun','Mercury','Pluto'].includes(target) && (!isSatellite(target)||target==='Titan')
       ? Math.exp(-Math.max(0,altitude)/(bodies[target].giant?180:target==='Venus'||target==='Titan'?60:17)) : 0
     const phase=(1-selected.center.clone().normalize().dot(
@@ -288,9 +291,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
     u.drift.value=(days*.022)%1
     // Night adaptation depends on local solar altitude, eclipse and lunar phase.
     const moon=frame.centers.Moon.clone().sub(eye)
-    const moonlit=nav.site && nav.anchor==='Earth'
+    const moonlit=site && nav.anchor==='Earth'
       ? Math.max(0,moon.normalize().dot(up))*(1-moon.dot(u.solarDirection.value))*.5 : 0
-    const haze=nav.site?u.airBlend.value:0
+    const haze=site?u.airBlend.value:0
     const opaque=target==='Titan'||target==='Venus'
     const gain=skyGain(up.dot(u.solarDirection.value),u.visibility.value,haze,moonlit,opaque)*(target==='Sun'?.12:1)
     u.skyGain.value=gain
@@ -357,10 +360,16 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const cameraLocal=center.clone().applyMatrix3(frame.rotation[target].clone().transpose())
     cameraLocal.y*=bodies[target].radius/bodies[target].middle
     cameraLocal.z/=polarRatio
-    terrain.visible=cameraLocal.length()<1.045*bodies[target].radius && target!=='Sun'
+    // Crossfade the analytic horizon over the mapped globe at 2–6% clearance.
+    const blendNear=Math.max(0,Math.min(1,(1.06-cameraLocal.length()/bodies[target].radius)/.04))
+    local.coverage.value=target==='Sun'?0:blendNear*blendNear*(3-2*blendNear)
+    terrain.visible=local.coverage.value>0
     if (terrain.visible) {
       // Evaluate the small difference |eye|²-1 on CPU before float conversion.
       const inv=frame.rotation[target].clone().transpose()
+      // Reduce UTC phases before float conversion. No incremental weather state.
+      local.wave.value=(frame.ms%32000)/32000*Math.PI*2
+      local.layers.value.set(days%3/3,days%7/7,days%13/13).multiplyScalar(2*Math.PI)
       local.inverse.value.setFromMatrix3(inv)
       illuminate(local,target,local.inverse.value)
       local.polar.value=bodies[target].radius/bodies[target].polar
@@ -368,7 +377,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
       u.gas.value=bodies[target].giant
       local.origin.value.copy(center).negate().applyMatrix3(inv).divideScalar(bodies[target].radius)
       local.anchorMeters.value.copy(local.origin.value).multiplyScalar(bodies[target].radius*1000)
-      for (const key of ['x','y','z'] as const) local.anchorMeters.value[key]%=1024
+      for (const key of ['x','y','z'] as const) local.anchorMeters.value[key]%=8192
       local.middle.value=bodies[target].radius/bodies[target].middle
       local.origin.value.y*=local.middle.value
       local.origin.value.z*=local.polar.value
@@ -419,7 +428,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
         if(needed)
           requestMap(id)
       }
-      mesh.visible=!(terrain.visible && id===target) && !!textures[id]
+      mesh.visible=!(local.coverage.value===1 && id===target) && !!textures[id]
       mesh.renderOrder=index*2
       mesh.position.copy(p).setLength(4)
       mesh.scale.set(size,size*bodies[id].polar/bodies[id].radius,size*bodies[id].middle/bodies[id].radius)
@@ -499,6 +508,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
         ringSide:selected.ring?.material.uniforms.eye.value.z,
         shadows:selected.ring?.material.uniforms.count.value,
         spin:mesh.quaternion.toArray(),
+        coverage:local.coverage.value,maps:Object.keys(textures),pose:nav.pose(),
       })
       canvas.dataset.resources=[memory.textures,memory.geometries,render.triangles,render.calls,ratio].join(',')
     }

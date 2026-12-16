@@ -441,7 +441,7 @@ async function start() {
     const mode=nav.flight?.type??(nav.site?'surface':nav.tracking?'tracking':'space')
     if(!nav.flight)canvas.dataset.target=id
     if(canvas.dataset.mode!==mode)canvas.dataset.mode=mode
-    const info=nav.site?'고도  '+km(nav.site.height):'고도  '+km(Math.max(0,height))+
+    const info=nav.site?'고도  '+km(nav.site.height)+(bodies[nav.anchor].giant?'　구름층 추정':'　근경 추정'):'고도  '+km(Math.max(0,height))+
       (id==='Moon'?'　위상 '+(phase*100).toFixed(1)+'%':'')
     const cloud=bodies[nav.anchor].giant
     const status=nav.flight?(cloud && nav.flight.type==='land'?'구름층 접근 중':messages[nav.flight.type]):point?
@@ -457,7 +457,7 @@ async function start() {
       el('#numbers').textContent=info
       el('#status').textContent=status
       el('#info h2').textContent=body.name+' · '+id
-      el('#description').textContent=body.description+(body.giant?' 구름층 위 50km부터 관측합니다.':'')
+      el('#description').textContent=body.description+(body.giant?' 구름층 위 50~100km에서 비행합니다. 구름의 깊이와 흐름은 추정입니다.':id==='Sun'?'':' 근거리 재질과 요철은 추정이며 계산 지평선에 영향을 주지 않습니다.')
       const distance=nav.center(frame,id).length()
       const rows=[['적도 반지름',km(body.radius)],['중심 거리',km(distance)],['실제 각지름',angularSize(diameter(body.radius,distance))]]
       if(id!=='Sun'){
