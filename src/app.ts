@@ -1,13 +1,13 @@
 import { orbits } from './orbits'
 import { snapshot } from './ephemeris'
 import { angularSize,createCatalog,diameter } from './catalog'
-import { bodies, keys, options, persist, settings, type SceneTarget as Target } from './display'
+import { bodies, isSatellite, keys, options, persist, settings, type SceneTarget as Target } from './display'
 import { createScene } from './scene'
 import { utcTime } from './time'
 import { maskLabel } from './occultation'
 import { observe, refraction, flux, apparentSun, solarMask } from './observation'
 import { timeline } from './timeline'
-import { Navigation, targets, approachRange, floorHeight } from './navigation'
+import { Navigation, surfacePoint, targets, approachRange, floorHeight } from './navigation'
 import './app.css'
 import { decode, lessons, preset, type Lesson, type LessonId } from './lesson'
 import { library } from './library'
@@ -461,6 +461,12 @@ async function start() {
         const solar=apparentSun(frame).sub(frame.centers[id])
         rows.push(['중심 기준 일사량',flux(solar.length()).toFixed(2)+' W/m²'])
         rows.push(['중심 기준 태양 가림',maskLabel(solarMask(frame,id))])
+      }
+      // Landing fields use the surface normal. Show the corresponding radial
+      // atlas location for comparisons with IAU feature coordinates.
+      if(point && nav.anchor===id && (isSatellite(id)||id==='Moon')){
+        const p=surfacePoint(id,{...point,height:0})
+        rows.push(['지도 위도 · 동경',degrees(Math.atan2(p.z,Math.hypot(p.x,p.y)))+' / '+degrees(Math.atan2(p.y,p.x))])
       }
       el('#info dl').innerHTML=rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')
       el('#site h3').textContent=body.giant?'구름층 관측 지점':'착륙 지점'

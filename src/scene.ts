@@ -45,7 +45,7 @@ async function load(file: string, mask = false, signal?:AbortSignal) {
     texture.needsUpdate = true
   } else {
     const bitmap = await createImageBitmap(await response.blob(), {
-      imageOrientation: 'flipY', ...(file.startsWith('2k') || file.startsWith('PIA') || file.startsWith('milkyway-') ? {} : { resizeWidth: 4096, resizeHeight: 2048 }),
+      imageOrientation: 'flipY', ...(file.startsWith('2k') || file.startsWith('PIA') || file.startsWith('jpl_') || file.startsWith('milkyway-') ? {} : { resizeWidth: 4096, resizeHeight: 2048 }),
     })
     texture = new Texture(bitmap)
     texture.flipY = false
@@ -331,7 +331,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
       }
       const reflected=bounce(frame,id,sun)
       if(reflected)uniforms.bouncePos.value.copy(reflected.position).applyMatrix4(transform)
-      if(id==='Saturn')uniforms.prime.value.set(1,0,0).applyMatrix3(frame.rotation[id]).applyMatrix4(transform)
+      if(id==='Saturn'||isSatellite(id))uniforms.prime.value.set(1,0,0).applyMatrix3(frame.rotation[id]).applyMatrix4(transform)
       const power=flux(uniforms.sourcePos.value.length()*unit)/1361
       uniforms.irradiance.value=fixedExposure || bodies[id].shader<3 ? power : power**.055
       // Lift faint reflected detail in the interactive view only. Fixed exposure

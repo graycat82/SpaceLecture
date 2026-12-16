@@ -39,7 +39,7 @@ void main(){
   vec3 point=p/vec3(1.,middle,polar);
   float blocked=obscuration(point);
   vec3 base=textureLod(surface,uv,0.).rgb;
-  if(body>=400)base=moonColor(body,uv,surface);
+  if(body>=400)base=moonColor(body,point,surface);
   float meters=distance*metersPerUnit;
   // Fine local grain helps judge motion when the global map covers a single texel.
   vec3 view=normalize(ray/vec3(1.,middle,polar));

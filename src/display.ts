@@ -1,3 +1,4 @@
+import atlases from './atlases.json'
 import models from './satelliteData.json'
 
 // Equatorial/polar radii in km, sidereal orbital periods in days.
@@ -8,7 +9,7 @@ function body(shader:number,name:string,radius:number,period:number,file:string,
 }
 const primary = {
   Earth:body(0,'지구',6378.1366,365.256,'4k_earth_daymap.webp','구름과 대기는 시각적 근사입니다.',6378.1366*.996647180302104),
-  Moon:body(1,'달',1737.4,27.322,'4k_moon.webp','위상은 현재 관측 방향의 조명 비율입니다.'),
+  Moon:body(1,'달',1737.4,27.322,atlases.Moon.file,'Solar System Scope · 위상은 현재 관측 방향의 조명 비율입니다.'),
   Sun:body(2,'태양',695700,0,'2k_sun.jpg','광구 무늬와 코로나는 근사 표현입니다. 외부 관측만 가능합니다.'),
   Mercury:body(3,'수성',2439.7,87.969,'2k_mercury.jpg','두 번 공전하는 동안 세 번 자전합니다. 근일점 부근에서 태양이 잠시 역행합니다.'),
   Venus:body(4,'금성',6051.8,224.701,'2k_venus_surface.jpg','역행 자전합니다. 구름은 약 4일 주기로 모사하며 구름을 끄면 레이더 지도가 보입니다.'),
@@ -23,14 +24,14 @@ const primary = {
 export type Target = keyof typeof primary
 export type Satellite = keyof typeof models
 export const satellites=Object.keys(models) as Satellite[]
-const maps:Partial<Record<Satellite,number>>={"Mimas":17214,"Enceladus":12564,"Tethys":14931,"Dione":12814,"Rhea":14928,"Titan":19658,"Iapetus":11116,"Triton":18668}
 function moon(id:Satellite,name:string,period:number,parent:Target){
   const {code,radii:[a,b,c]}=models[id]
   const spin=id==='Nereid'?'자전축과 기준 경도는 추정입니다.':'동주기 자전 모델입니다.'
-  const pia=maps[id]
-  const info=pia?' NASA PIA'+pia+' · 지도 색상과 정렬은 근사입니다.'+
-    (id==='Triton'?' 북쪽 미관측 지대는 추정입니다.':''):' 표면 무늬는 추정입니다.'
-  return {...body(code,name,a,period,pia?'PIA'+pia+'.jpg':'',primary[parent].name+' 위성 · '+spin+info,c,false,0,b),parent}
+  const {key,file,mask}=atlases[id]
+  const credit=key.startsWith('PIA')?'NASA '+key:'JPL '+key
+  const info=file?' '+credit+' · 색·정렬은 근사입니다.'+
+    (mask?' 북쪽 자료 공백은 추정 무늬입니다.':''):' 전역 지도 미확보 · 표면 전체가 추정 무늬입니다.'
+  return {...body(code,name,a,period,file,primary[parent].name+' 위성 · '+spin+info,c,false,0,b),parent}
 }
 export const bodies={...primary,
   Phobos:moon('Phobos','포보스',0.31891,'Mars'),

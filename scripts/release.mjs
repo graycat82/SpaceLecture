@@ -11,7 +11,7 @@ async function verifyDist(){
     const info=await stat('dist/'+path)
     if(!info.isFile())continue
     const name=path.replaceAll('\\','/')
-    assert.match(name,/^(?:(index|credits)\.html|(?:version|stars)\.json|(?:licenses|astronomy-engine-LICENSE|d3-celestial-LICENSE)\.txt|assets\/[\w-]+\.(?:js|css)|maps\/(?:[24]k_[\w]+|PIA\d+|constellation_figures|milkyway-[48]k)\.(?:jpg|webp|tif)|orbits\/\d+\.bin)$/)
+    assert.match(name,/^(?:(index|credits)\.html|(?:version|stars)\.json|(?:licenses|astronomy-engine-LICENSE|d3-celestial-LICENSE)\.txt|assets\/[\w-]+\.(?:js|css)|maps\/(?:[24]k_[\w]+|PIA\d+|jpl_(?:jup|ura|mar)\d[a-z]{3}2|constellation_figures|milkyway-[48]k)\.(?:jpg|webp|tif)|orbits\/\d+\.bin)$/)
     assert.ok(info.size>0&&info.size<10000000,name)
     bytes+=info.size
     files.add(name)

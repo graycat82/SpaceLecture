@@ -17,40 +17,31 @@ float basin(vec3 p){
   r*=1.+seed3(cell);
   return smoothstep(.68,.94,r)-smoothstep(.94,1.2,r)-.42*(1.-smoothstep(.5,.85,r));
 }
-vec3 moonColor(int id,vec2 uv,sampler2D atlas){
-  // Use only the projected image inside the NASA latitude/longitude frame.
-  // Titan's map starts at 360 W, the other Cassini maps at 180 W.
-  if(id==606){
-    vec2 st=vec2(.046,.09)+vec2(fract(uv.x+.5),uv.y)*vec2(.922,.818);
-    return vec3(.89,.51,.19)*(.12+texture2D(atlas,st).r);
-  }
-  if(id>=601 && id<=605){
-    float value=texture2D(atlas,uv).r;
-    return vec3(.93,.96,1.)*(id==602?1.95:1.38)*pow(value,.7);
-  }
-  vec2 a=(uv-.5)*vec2(6.2831853,3.14159265);
-  vec3 n=vec3(cos(a.x)*cos(a.y),sin(a.x)*cos(a.y),sin(a.y));
+// North-up, planetocentric, east-positive. Wrap derivatives as well as U
+// so sampling across ±180° does not pull in the coarsest mip level.
+vec3 moonColor(int id,vec3 point,sampler2D atlas){
+  vec3 n=normalize(point);
+  float lon=dot(n.xy,n.xy)<1.e-14?0.:atan(n.y,n.x);
+  vec2 uv=.5+vec2(lon/6.2831853,atan(n.z,length(n.xy))/3.14159265);
+  vec2 dx=dFdx(uv),dy=dFdy(uv);
+  dx.x-=floor(dx.x+.5);
+  dy.x-=floor(dy.x+.5);
+  vec4 texel=textureGrad(atlas,uv,dx,dy);
+  if(id<500)return texel.rgb*vec3(.78,.63,.51);
+  if(id==501)return texel.rgb;
+  if(id==502)return texel.rgb*vec3(1.25,1.12,.94);
+  if(id==503)return texel.rgb*vec3(.98,.91,.83);
+  if(id==504)return texel.rgb*vec3(.72,.66,.61);
+  if(id>=601 && id<=605)return vec3(.93,.96,1.)*(id==602?1.95:1.38)*pow(texel.r,.7);
   vec3 p=n*4.+mod(float(id),43.);
-  float broad=strata(p);
-  float v=.45*broad+.26*strata(p*3.7)+.16*strata(p*11.)+.09*strata(p*35.)+.04*strata(p*109.);
-  float cracks=1.-smoothstep(.003,.026,abs(strata(p*1.8+v*.13)-.52));
-  float pits=.23*basin(3.*p)+.27*basin(9.*p)+.24*basin(21.*p);
+  float v=.45*strata(p)+.26*strata(p*3.7)+.16*strata(p*11.)+.09*strata(p*35.)+.04*strata(p*109.);
+  if(id==606)return vec3(.89,.51,.19)*(.12+mix(.18+.08*v,texel.r,texel.a));
+  if(id==608)return vec3(texel.r*1.4)*mix(.14,1.,smoothstep(-.21,.15,n.y+.9*n.z*n.z+v-.55));
+  // Alpha is a separate coverage mask, independent of the terrain's albedo.
   vec3 ice=mix(vec3(.21,.23,.25),vec3(.86,.88,.92),smoothstep(.22,.77,v));
-  if(id<500)return vec3(.29,.218,.17)*(.28+v+pits);
-  if(id==501){
-    vec3 sulfur=mix(vec3(.45,.123,.037),vec3(1.,.78,.31),smoothstep(.31,.57,v));
-    return mix(sulfur,vec3(.05,.02,.01),smoothstep(.76,.84,strata(p*5.)));
-  }
-  if(id==502)return mix(ice*vec3(1.,.87,.67),vec3(.27,.103,.055),cracks*.73);
-  // Synchronous prograde moons move towards negative fixed Y.
-  if(id==608){
-    vec2 st=vec2(.041,.098)+uv*vec2(.925,.838);
-    return vec3(texture2D(atlas,st).r*1.4)*mix(.14,1.,smoothstep(-.21,.15,n.y+.9*n.z*n.z+v-.55));
-  }
-  if(id==801){
-    vec3 map=texture2D(atlas,uv).rgb;
-    return mix(ice*.47,map,smoothstep(.001,.05,dot(map,vec3(1.))));
-  }
-  float tint=(id==504 || id==702 || id==704 || id>=802)?.32:id==503?.61:1.;
-  return ice*tint*(1.+pits-.27*cracks);
+  float pits=.23*basin(3.*p)+.27*basin(9.*p)+.24*basin(21.*p);
+  float tint=(id==702 || id==704 || id>=802)?.32:1.;
+  vec3 inferred=ice*tint*(.68+pits);
+  if(id>=802)return inferred;
+  return mix(inferred,texel.rgb*(id==801?1.:tint*1.35),texel.a);
 }

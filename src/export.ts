@@ -55,7 +55,7 @@ export async function download(image:HTMLCanvasElement,s:Lesson,details:boolean)
     line(bodies[selected].name+'   /   '+time+'   ·   '+s.fov+'°'+(s.learning?'   ·   학습 모드':''),h-size*3.7,1.3)
     line(location,h-size*2)
   }
-  line('SpaceLecture   ·   Maps adapted © Solar System Scope (CC BY 4.0)   ·   NASA / JPL / GSFC · ESA / Gaia · © Olaf Frohn   ·   Credits in PNG',h-size*.55,.78)
+  line('SpaceLecture   ·   Maps adapted © Solar System Scope (CC BY 4.0)   ·   NASA / JPL-Caltech / USGS / GSFC · ESA / Gaia · © Olaf Frohn   ·   Credits in PNG',h-size*.55,.78)
   const png=await new Promise<Blob>((resolve,reject)=>image.toBlob(b=>b?resolve(b):reject(),'image/png'))
   const file=new Blob([png.slice(0,-12),attribution(),png.slice(-12)],{type:'image/png'})
   const a=document.createElement('a')

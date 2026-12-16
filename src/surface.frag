@@ -16,7 +16,12 @@ void main(){
   float incidence = dot(n,sunlight);
   float day = max(incidence,0.);
   vec3 base = texture2D(surface,mapUV).rgb;
-  if(body>=400)base=moonColor(body,mapUV,surface);
+  if(body>=400){
+    // Offset is already scaled by all three axes. Recover the fixed radial
+    // direction rather than the parametric UV of the unscaled sphere.
+    vec3 point=vec3(dot(offsetEye,prime),dot(offsetEye,cross(planetAxis,prime)),dot(offsetEye,planetAxis));
+    base=moonColor(body,point,surface);
+  }
   float blocked=body==2?0.:obscuration(offsetEye);
   vec3 color;
   if(body==0){
