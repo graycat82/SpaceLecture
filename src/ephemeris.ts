@@ -4,7 +4,7 @@ import {
 } from 'astronomy-engine'
 import { Matrix3, Vector3 } from 'three'
 
-import { bodies, satellites, type Satellite, type Target } from './display'
+import { bodies, isSatellite, type SceneTarget, satellites, type Satellite, type Target } from './display'
 import { orbits, satelliteRotation } from './orbits'
 
 const radians = Math.PI / 180
@@ -14,6 +14,17 @@ const bary = (body: Body, time: AstroTime) => vector(BaryState(body, time)).mult
 // Preserve the same Pluto–Charon offset in both the full snapshot and the orbit line.
 const plutoCenter=(time:AstroTime,center:Vector3)=>
   new Vector3(-2126,0,0).applyMatrix3(attitude(Body.Pluto,time)).add(center)
+
+// One geometric target at emission time. Avoid assembling all 32 bodies per iteration.
+export function barycentric(id:SceneTarget,time:AstroTime):Vector3{
+  if(isSatellite(id))return orbits.position(id,time.tt).add(bary(Body[bodies[id].parent],time))
+  const center=bary(Body[id],time)
+  return id==='Pluto'?plutoCenter(time,center):center
+}
+
+export function orientation(id:SceneTarget,time:AstroTime){
+  return isSatellite(id)?satelliteRotation(id,time.tt):attitude(Body[id],time)
+}
 
 // A polyline requires only this body and its parent at each sample.
 export function relativePosition(id:Target,time:AstroTime){

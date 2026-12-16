@@ -106,7 +106,7 @@ try{
     console.log({fixed,readings})
     await page.screenshot({path:dir+'/surface-'+fixed+'.png'})
     assert.match(readings,/10\.51%/)
-    assert.match(readings,/0\.7756 W/)
+    assert.match(readings,/0\.7755 W/)
     if(fixed)assert.equal(readings,baseline)
     baseline=readings
   }

@@ -106,8 +106,11 @@ test('ring shadow, gaps, grazing and illuminated face',()=>{
   expect(sat.ringRadius).toBeCloseTo(crossing/a,9)
   expect(sat.ringRadius).toBeCloseTo(1.716,3)
   expect(sat.direct/sat.transmission).toBeCloseTo(7.37963,4)
-  expect(sat.transmission).toBeCloseTo(.105094,5)
-  expect(sat.direct).toBeCloseTo(.775554,5)
+  // DE440s/IAU Saturn from apparent_samples.py. Fine bands amplify direction differences.
+  expect(Math.abs(sat.transmission-.10546658)).toBeLessThan(.0005)
+  expect(Math.abs(sat.direct-.77834294)).toBeLessThan(.004)
+  expect(sat.transmission).toBeCloseTo(.105087,5)
+  expect(sat.direct).toBeCloseTo(.775501,5)
   const light=(r:number,z=1)=>ringLight('Saturn',new Vector3(0,0,-60268),new Vector3(r,0,z).multiplyScalar(1e8)).transmission
   expect(light(1.99)).toBeGreaterThan(light(1.8))
   expect(light(2.4)).toBe(1)

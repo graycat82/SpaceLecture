@@ -1,4 +1,4 @@
-import {Body,GeoVector,KM_PER_AU} from 'astronomy-engine'
+import {apparentCenter} from './apparent'
 import {Vector3} from 'three'
 import {bodies,catalog,parentOf,type SceneTarget} from './display'
 import type {Frame} from './navigation'
@@ -60,24 +60,7 @@ export function discUnion(discs:Disc[]){
   return Math.max(0,Math.min(1,area/tau))
 }
 
-// Earth observers see the inner planets at their light-time corrected positions.
-// Cache only the last frame, keeping the dynamical centres and flight paths intact.
-const apparent=new WeakMap<Frame,Partial<Record<'Mercury'|'Venus',Vector3>>>()
-export function blockerCenter(frame:Frame,world:SceneTarget,id:SceneTarget,eye=frame.centers[world]){
-  if(world!=='Earth'||(id!=='Mercury'&&id!=='Venus'))return frame.centers[id]
-  // The camera retains its departure anchor until arrival. Fade geocentric
-  // corrections outside lunar orbit so a flight ends at the dynamical centre.
-  const distance=eye.distanceTo(frame.centers.Earth)
-  if(distance>=1e6)return frame.centers[id]
-  let pair=apparent.get(frame)
-  if(!pair)apparent.set(frame,pair={})
-  if(!pair[id]){
-    const v=GeoVector(Body[id],new Date(frame.ms),true)
-    pair[id]=new Vector3(v.x,v.y,v.z).multiplyScalar(KM_PER_AU).add(frame.centers.Earth)
-  }
-  const position=pair[id]!
-  return distance<=5e5?position:position.clone().lerp(frame.centers[id],distance/5e5-1)
-}
+export const blockerCenter=apparentCenter
 
 // Inflate both cones by the receiver radius for whole-body rendering. A
 // grazing shadow can miss the centre even when it crosses the visible limb.
@@ -88,6 +71,11 @@ export function candidates(frame:Frame,world:SceneTarget,eye:Vector3,sun:Vector3
   const b=new Vector3()
   for(const id of catalog){
     if(id==='Sun'||id===world)continue
+    // Cull only outside a generous bound on light-time and aberration (< 0.001 rad).
+    b.subVectors(frame.centers[id],eye)
+    const range=b.length()
+    if(range>distance+2*extent+.001*distance||
+      sun.dot(b)<Math.cos(solar+.001+Math.asin(clamp((bodies[id].radius+extent)/range)))*distance*range)continue
     b.subVectors(blockerCenter(frame,world,id,eye),eye)
     const d=b.length()
     if(d>=distance+2*extent)continue

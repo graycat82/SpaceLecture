@@ -107,7 +107,7 @@ export function preset(id:LessonId,f:Frame):Lesson{
   }else{
     const world=id==='mars'?'Mars':id==='earth'?'Moon':'Earth'
     nav=new Navigation(f,world)
-    const sun=apparentSun(f).sub(f.centers[world]).applyMatrix3(f.rotation[world].clone().transpose())
+    const sun=apparentSun(f,world).sub(f.centers[world]).applyMatrix3(f.rotation[world].clone().transpose())
     // At the Martian equator set the local solar hour angle just before sunset.
     const west=(Math.atan2(sun.y,sun.x)+89.4*rad+3*Math.PI)%(2*Math.PI)-Math.PI
     const lat=id==='solar'?31.72:world==='Earth'?78:0

@@ -2,6 +2,7 @@ import {Vector3} from 'three'
 import {KM_PER_AU} from 'astronomy-engine'
 import {bodies,parentOf,type SceneTarget} from './display'
 import type {Frame} from './navigation'
+import {apparentCenter} from './apparent'
 import {maskAt} from './occultation'
 
 export const flux=(km:number)=>1361*(KM_PER_AU/km)**2
@@ -50,7 +51,7 @@ export function bounce(frame:Frame,id:SceneTarget,sun:Vector3){
   const phase=light.angleTo(position.clone().negate())
   const lambert=(Math.sin(phase)+(Math.PI-phase)*Math.cos(phase))/Math.PI
   const albedo={Earth:.3,Moon:.12,Jupiter:.5}[source]
-  const visible=1-maskAt(frame,source,centre,light).fraction
+  const visible=1-maskAt(frame,source,centre,apparentCenter(frame,source,'Sun').clone().sub(centre)).fraction
   const power=flux(light.length())/1361*visible*albedo*lambert*(bodies[source].radius/bodies[id].radius)**2
   return {position,power}
 }

@@ -73,6 +73,8 @@ test('upper-limb contacts and the Io eclipse bracket the recorded frames',()=>{
   }
   const masks=[1494,1495,1496].map(m=>observe(snapshot(ms+m*60000),'Io',site).mask)
   expect(masks[0].fraction).toBe(0)
-  expect(masks[1].fraction).toBeCloseTo(.22301,4)
+  // CSPICE + independent chord integral, then the fixed app-frame regression.
+  expect(Math.abs(masks[1].fraction-.235555725)).toBeLessThan(.005)
+  expect(masks[1].fraction).toBeCloseTo(.238962,4)
   expect(masks[2]).toMatchObject({fraction:1,blockers:['Jupiter']})
 })

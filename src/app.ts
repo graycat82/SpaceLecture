@@ -8,7 +8,7 @@ import { guides as surfaceOptions, bodies, isSatellite, keys, options, persist, 
 import { createScene } from './scene'
 import { utcTime } from './time'
 import { maskLabel } from './occultation'
-import { observe, refraction, flux, apparentSun, solarMask } from './observation'
+import { observe, refraction, flux, solarMask } from './observation'
 import { timeline } from './timeline'
 import { Navigation, surfacePoint, targets, approachRange, floorHeight } from './navigation'
 import './app.css'
@@ -113,7 +113,7 @@ async function start() {
     const status=canvas.dataset.galaxy
     const quality=!values.galaxy?'':status==='error'?'은하수 로드 실패':status==='8k'?'은하수 8K':
       status==='4k'?(values.ultra?'은하수 4K 대체 표시':'은하수 4K'):'은하수 로드 중'
-    el('#sky-note').textContent=(quality?quality+' · ':'')+mode+' 항성의 장기 고유운동과 시차는 생략합니다.'
+    el('#sky-note').textContent=(quality?quality+' · ':'')+mode+' 항성 고유운동·시차·광행차 생략. 시리우스 기준 100년 고유운동 약 134″, 연주시차 0.38″, 지구 공전 광행차 약 20″.'
     el('#effect-note').hidden=!values.effects
   }
   new MutationObserver(skyNote).observe(canvas,{attributes:true,attributeFilter:['data-galaxy']})
@@ -264,41 +264,33 @@ async function start() {
   el('#land').onclick=()=>{remember();nav.land(frame);canvas.focus()}
   const scope=el<HTMLInputElement>('#scope')
   el('#return').onclick=()=>{remember();nav.leave();canvas.focus()}
-  function aim(sign?:1|-1,instant=frame.ms){
+  function aim(instant=frame.ms,crossing=false){
     if(orbitRequest || !nav.site || nav.anchor==='Sun')return
-    const ms=sign?time.find(nav,sign):instant
-    if(ms===undefined)return
+    const ms=instant
     const other=time.watched()
     const view=observe(snapshot(ms),nav.anchor,nav.site,other)
     const target=other?view.other:view.sun
     scene.prepare(other??'Sun')?.catch(()=>notify('천체 지도를 불러오지 못했습니다.'))
-    if(sign)scope.checked=false
+    if(crossing)scope.checked=false
     const bend=nav.anchor==='Earth' && values.air?refraction(nav.site.height,target.altitude):0
-    nav.face(target.azimuth,target.altitude+(sign ? .03 : bend))
+    nav.face(target.azimuth,target.altitude+(crossing ? .03 : bend))
     panel()
     canvas.focus()
   }
-  el('#transit').onclick=()=>{
-    if(orbitRequest || !nav.site || nav.anchor!=='Mars')return
-    const ms=time.transit(nav)
-    if(ms===undefined)return
-    const {sun}=observe(snapshot(ms),'Mars',nav.site)
-    nav.face(sun.azimuth,sun.altitude)
-    scope.checked=true
-    panel()
-    canvas.focus()
-  }
-  el('#schedule').onclick=()=>{
+  function runSearch(action:'list'|'transit'|1|-1){
     if(orbitRequest||opening){notify('궤도 자료를 기다리는 중입니다.');return}
-    time.schedule(nav,frame.ms,(ms,id)=>{
+    time.schedule(nav,frame.ms,action,(ms,id)=>{
       time.selectWatch(id)
       time.seek(ms)
-      aim(undefined,ms)
+      if(action==='transit')scope.checked=true
+      aim(ms,typeof action==='number')
     })
   }
+  el('#transit').onclick=()=>runSearch('transit')
+  el('#schedule').onclick=()=>runSearch('list')
   el('#aim').onclick=()=>aim()
-  el('#event').onclick=()=>aim(1)
-  el('#previous').onclick=()=>aim(-1)
+  el('#event').onclick=()=>runSearch(1)
+  el('#previous').onclick=()=>runSearch(-1)
   const form=el<HTMLFormElement>('#site')
   form.onsubmit=e=>{
     e.preventDefault()
@@ -415,6 +407,7 @@ async function start() {
   async function open(source:Lesson|LessonId,previousView=false){
     if(opening)return false
     if(!previousView && loading.hidden)remember()
+    time.cancelSearch()
     opening=true
     revision++
     held.clear()
@@ -562,7 +555,7 @@ async function start() {
       const distance=nav.center(frame,id).length()
       const rows=[['적도 반지름',km(body.radius)],['중심 거리',km(distance)],['실제 각지름',angularSize(diameter(body.radius,distance))]]
       if(id!=='Sun'){
-        const solar=apparentSun(frame).sub(frame.centers[id])
+        const solar=frame.centers.Sun.clone().sub(frame.centers[id])
         rows.push(['중심 기준 일사량',flux(solar.length()).toFixed(2)+' W/m²'])
         rows.push(['중심 기준 태양 가림',maskLabel(solarMask(frame,id))])
       }

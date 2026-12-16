@@ -87,6 +87,7 @@ try {
   await page.mouse.up()
   await key('t')
   await click('#event')
+  await page.waitForSelector('#search-status',{state:'hidden'})
   await shot('crossing')
   await page.selectOption('#rate','2629746')
   await page.waitForSelector('#fast:visible')

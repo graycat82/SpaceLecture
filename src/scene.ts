@@ -184,7 +184,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
       const offset=site?surfacePoint(anchor,site).applyMatrix3(frame.rotation[anchor]):
         new Vector3(...pose.offset)
       const eye=offset.add(frame.centers[anchor])
-      const sun=apparentSun(frame).sub(eye)
+      const sun=apparentSun(frame,anchor,eye).sub(eye)
       for(const id of maskAt(frame,anchor,eye,sun).blockers)required.add(id)
     }
     return Promise.all(Array.from(required,prepare))
@@ -223,9 +223,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
     }
     camera.quaternion.copy(nav.rotation)
     camera.updateMatrixWorld()
-    const sun=apparentSun(frame)
+    const sun=frame.centers.Sun
     const eye=frame.centers[nav.anchor].clone().add(nav.offset)
-    const solar=sun.clone().sub(eye)
+    const solar=(nav.anchor==='Sun'?sun.clone():apparentSun(frame,nav.anchor,eye)).sub(eye)
     const mask=maskAt(frame,nav.anchor,eye,solar)
     const masks=mask.blockers
     u.visibility.value=u.opaqueVisibility.value=1-mask.fraction
@@ -328,10 +328,11 @@ export async function createScene(canvas: HTMLCanvasElement) {
     // extends the receiver cone but keeps the parent's equatorial unit.
     function shadowInputs(uniforms:ReturnType<typeof lighting>,id:Target,transform:Matrix4,extent:number){
       const unit=bodies[id].radius
-      const group=candidates(frame,id,frame.centers[id],sun.clone().sub(frame.centers[id]),extent*unit)
+      const source=id==='Sun'?sun:apparentSun(frame,id)
+      const group=candidates(frame,id,frame.centers[id],source.clone().sub(frame.centers[id]),extent*unit)
       // All potential blockers fit WebGL2 even if every other body aligns.
       if(group.length>uniforms.occluders.value.length/4)throw Error('차폐 천체 버퍼 크기 초과')
-      uniforms.sourcePos.value.copy(sun).sub(frame.centers[id]).applyMatrix4(transform).divideScalar(unit)
+      uniforms.sourcePos.value.copy(source).sub(frame.centers[id]).applyMatrix4(transform).divideScalar(unit)
       uniforms.sourceSize.value=bodies.Sun.radius/unit
       uniforms.count.value=group.length
       for(const [i,other] of group.entries()){
@@ -348,7 +349,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
       const reflected=bounce(frame,id,sun)
       if(reflected)uniforms.bouncePos.value.copy(reflected.position).applyMatrix4(transform)
       if(id==='Saturn'||isSatellite(id))uniforms.prime.value.set(1,0,0).applyMatrix3(frame.rotation[id]).applyMatrix4(transform)
-      const power=flux(uniforms.sourcePos.value.length()*unit)/1361
+      const power=flux(frame.centers[id].distanceTo(frame.centers.Sun))/1361
       uniforms.irradiance.value=fixedExposure || bodies[id].shader<3 ? power : power**.055
       // Lift faint reflected detail in the interactive view only. Fixed exposure
       // preserves the physical ratio to sunlight for image comparisons.

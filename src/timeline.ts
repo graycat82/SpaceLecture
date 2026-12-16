@@ -1,9 +1,10 @@
+import { eventPanel } from './eventPanel'
 import { reflector } from './lighting'
 import { maskLabel } from './occultation'
 import { accepts, type Rule, END, START, shift, SimulationClock, utcTime, wallTime, type Zone, type steps } from './time'
 import { localSun, solarHour, type Frame, type Navigation } from './navigation'
 import { bodies, spinSign, type SceneTarget } from './display'
-import { findEvent, marsTransit, companionsOf, observe, horizonMargin, rad, type Horizon } from './observation'
+import { findEvent, companionsOf, observe, horizonMargin, rad, type Horizon } from './observation'
 import type { Site } from './observer'
 export { crossing } from './observation'
 
@@ -48,6 +49,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     }
     range.value=String(Math.log10(speed()))
     range.setAttribute('aria-valuetext','×'+speed())
+    if(!stop)panel.stop()
     paused=stop
     clock.setRate(now,paused||suspended||waiting?0:direction*speed())
     get('play').querySelector('path')!.setAttribute('d',paused?'M7 4l12 8-12 8Z':'M8 5v14M16 5v14')
@@ -57,6 +59,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   }
   const toggle=()=>playback(!paused)
   function seek(ms:number,rule=clock.rule) {
+    panel.stop()
     edited=true
     if(rule&&!accepts(rule,ms,direction)){rule=undefined;notify('범위를 벗어나 시간 규칙을 해제했습니다.')}
     clock=new SimulationClock(ms,performance.now(),0,rule)
@@ -154,56 +157,10 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   const readings=get('readings')
   let lastReading=''
   const angle=(x:number)=>(x/rad).toFixed(2)+'°'
-  const events=get('events')
-  let searchKey=''
-  const signature=(ms:number,world:SceneTarget,site:Site)=>[ms,world,site.lat,site.lon,site.height,watched(),basis(),zone].join('/')
+  const panel=eventPanel(watched,basis,()=>zone,seek,notify)
   playback(stopped)
   return {
-    toggle,seek,
-    schedule(nav:Navigation,ms:number,jump:(t:number,id:SceneTarget)=>void){
-      const {site,anchor:world}=nav
-      if(!site||world==='Sun')return
-      seek(ms)
-      const selected=watched()??companionsOf(world)[0]
-      const key=searchKey=signature(ms,world,site)
-      events.textContent='검색 중…'
-      // Paint the pending state before running the bounded crossing solver.
-      requestAnimationFrame(()=>requestAnimationFrame(()=>{
-        if(searchKey!==key)return
-        events.textContent=zone+' · 시각을 선택하면 해당 방향을 봅니다.'
-        try{
-          const buttons:HTMLButtonElement[]=[]
-          for(const id of ['Sun',selected] as SceneTarget[]){
-            if(!id){
-              const p=document.createElement('p')
-              p.textContent=world==='Pluto'?'명왕성 위성 자료 미지원':'위성 없음'
-              events.append(p)
-              break
-            }
-            let t=ms
-            const seen=new Set<boolean>()
-            for(let i=0;i<2;i++){
-              const result=findEvent(t,1,world,site,id!=='Sun',basis(),selected,Math.min(END-1,ms+189*86400000))
-              if(result.ms===undefined||seen.has(result.rising)){
-                const p=document.createElement('p')
-                p.textContent=bodies[id].name+' · '+(result.ms===undefined?result.message:'반대 방향 교차 없음')
-                events.append(p)
-                break
-              }
-              seen.add(result.rising)
-              const at=result.ms
-              t=at
-              const button=document.createElement('button')
-              button.textContent=result.message+'　'+stamp(at).replace('T',' ')
-              button.dataset.ms=String(at)
-              button.onclick=()=>{if(searchKey===key)jump(at,id)}
-              buttons.push(button)
-            }
-          }
-          events.append(...buttons.sort((a,b)=>Number(a.dataset.ms)-Number(b.dataset.ms)))
-        }catch{events.textContent='궤도 자료 부족 · 다시 시도하세요.'}
-      }))
-    },
+    toggle,seek,schedule:panel.schedule,cancelSearch:panel.stop,
     // Freeze the exact sampled instant. Overlapping tab suspension keeps its own gate.
     wait(on:boolean,ms:number){
       if(waiting===on)return
@@ -241,6 +198,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     },
     at(now:number){
       const ms=clock.at(now)
+      get('uncertainty').hidden=ms<Date.UTC(2050,0,1)
       if(!paused && ((clock.rule?.kind==='stop'&&ms===clock.rule.at)||(clock.rule?.kind!=='loop'&&(direction>0 ? ms===END-1 : ms===START)))) playback(true)
       if(document.activeElement!==input) {
         const wall=wallTime(ms,zone).slice(0,19)
@@ -253,13 +211,9 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     surface(frame:Frame, nav:Navigation) {
       const local=get('solar')
       const site=nav.site
-      if(searchKey&&(!site||signature(frame.ms,nav.anchor,site)!==searchKey)){
-        searchKey=''
-        events.replaceChildren()
-      }
       local.hidden=!site || !get<HTMLInputElement>('showSolar').checked
       get('observatory').hidden=!site
-      if(!site || nav.anchor==='Sun') return
+      if(!site || nav.anchor==='Sun'){panel.update(frame.ms,nav);return}
       if(lastWorld!==nav.anchor){
         lastWorld=nav.anchor
         watch.replaceChildren(new Option('태양','Sun'))
@@ -271,6 +225,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
           watch.add(option)
         }
       }
+      panel.update(frame.ms,nav)
       const secondary=watched(), horizon=basis()
       get('transit').hidden=nav.anchor!=='Mars'||!secondary
       const key=[frame.ms,site.lat,site.lon,site.height,nav.anchor,secondary,horizon].join('/')
@@ -295,22 +250,6 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       }
       const n=Math.floor(solarHour(localSun(frame,nav.anchor),site.lon,spinSign(nav.anchor))*3600)
       local.textContent='현지 태양시 '+new Date(n*1000).toISOString().slice(11,19)
-    },
-    transit(nav:Navigation){
-      const id=watched()
-      if(!nav.site || nav.anchor!=='Mars' || (id!=='Phobos'&&id!=='Deimos'))return
-      const ms=marsTransit(current(),nav.site,id)
-      if(ms===undefined){notify('다음 3일의 지원 구간에 보이는 통과가 없습니다.');return}
-      seek(ms)
-      notify(bodies[id].name+' 태양면 통과 시작 · 실제 속도로 관측하세요.')
-      return ms
-    },
-    find(nav: Navigation,sign:1|-1) {
-      if(!nav.site || nav.anchor==='Sun') return
-      const result=findEvent(current(),sign,nav.anchor,nav.site,!!watched(),basis(),watched())
-      notify(result.message)
-      if(result.ms!==undefined)seek(result.ms)
-      return result.ms
     },
   }
 }

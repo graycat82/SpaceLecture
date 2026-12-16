@@ -200,3 +200,13 @@ summary:focus-visible,button:focus-visible,input:focus-visible { outline:2px sol
 #bookmarks button:first-child,#bookmarks .saved { grid-column:1/-1 }
 #bookmarks .saved { font-size:12px; color:#c9ddee }
 #bookmarks button { padding:0 6px; height:34px }
+#timeline #uncertainty:not([hidden]) { display:block; color:#ffda9c }
+#tools label,#search-status { display:flex; align-items:center; justify-content:space-between; margin:6px 0 }
+#tools select { max-width:72% }
+#events button { height:auto; min-height:38px; white-space:normal; padding:6px 8px }
+#events button:has(span) { display:grid; gap:2px; text-align:left; justify-content:stretch }
+#events button span { font-size:12px; color:#bdeaff }
+#events button[data-visible=false] { color:#d8dce2; background:#27313f }
+#events button[data-visible=false] span { color:#c0c8d5 }
+#events button:hover { border-color:#98d8ff; background:#244860 }
+#search-status { color:#ffda9c }

@@ -71,7 +71,9 @@ try{
   await click('[data-panel=timeline]')
   await page.selectOption('#watch','Phobos')
   await click('#transit')
-  await page.waitForFunction(()=>document.querySelector('#instant').value.includes('T04:29:43'))
+  await page.waitForSelector('#search-status',{state:'hidden'})
+  // The independent 0.25 s scan gives 04:29:42.988 UTC. Input displays whole seconds.
+  assert.equal(await page.inputValue('#instant'),'2025-01-01T04:29:42')
   await page.fill('#instant','2025-01-01T04:30:00')
   await page.locator('#instant').blur()
   await shot('transit')

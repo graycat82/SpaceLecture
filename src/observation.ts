@@ -1,4 +1,4 @@
-import { KM_PER_AU, GeoVector, Body } from 'astronomy-engine'
+import { apparentCenter } from './apparent'
 import { Vector3 } from 'three'
 import { bodies, catalog, parentOf, isSatellite, type SceneTarget as Target } from './display'
 import { snapshot } from './ephemeris'
@@ -20,16 +20,14 @@ export const hasCompanion=(world:World)=>companionsOf(world).length>0
 export const companion=(world:World)=>companionsOf(world)[0]
 const clamp = (x:number) => Math.max(-1,Math.min(1,x))
 
-// Apparent solar direction includes annual aberration. Keep geometric
-// ephemerides intact for orbital mechanics and energy normalization.
-export function apparentSun(frame:Frame) {
-  const p=GeoVector(Body.Sun,new Date(frame.ms),true)
-  return new Vector3(p.x,p.y,p.z).multiplyScalar(KM_PER_AU).add(frame.centers.Earth)
+// Return a copy because consumers rotate and translate it in place.
+export function apparentSun(frame:Frame,world:World='Earth',eye=frame.centers[world]){
+  return apparentCenter(frame,world,'Sun',eye).clone()
 }
 
 export function solarMask(frame:Frame,world:World,offset=new Vector3()){
   const eye=frame.centers[world].clone().add(offset)
-  return maskAt(frame,world,eye,apparentSun(frame).sub(eye))
+  return maskAt(frame,world,eye,apparentSun(frame,world,eye).sub(eye))
 }
 
 // Topocentric airless directions in a body-fixed east/north/up basis.
@@ -37,16 +35,17 @@ export function directions(frame:Frame,world:World,site:Site,selected:Target) {
   const axes=localAxes(site.lat,site.lon)
   const origin=surfacePoint(world,site)
   const inv=frame.rotation[world].clone().transpose()
-  const source=apparentSun(frame)
+  const eye=origin.clone().applyMatrix3(frame.rotation[world]).add(frame.centers[world])
+  const source=apparentSun(frame,world,eye)
   function horizontal(id:Target) {
-    const vector=(id==='Sun'?source.clone():frame.centers[id].clone()).sub(frame.centers[world]).applyMatrix3(inv).sub(origin)
+    const vector=(id==='Sun'?source.clone():apparentCenter(frame,world,id,eye).clone()).sub(frame.centers[world]).applyMatrix3(inv).sub(origin)
     const altitude=Math.asin(clamp(vector.dot(axes.up)/vector.length()))
     const azimuth=(Math.atan2(vector.dot(axes.east),vector.dot(axes.north))+2*Math.PI)%(2*Math.PI)
     return {vector,altitude,azimuth,radius:Math.asin(bodies[id].radius/vector.length())}
   }
   const sun=horizontal('Sun')
   const other=hasCompanion(world)?horizontal(selected):sun
-  return {sun,other,source,origin,axes}
+  return {sun,other,source,origin,axes,horizontal}
 }
 
 // Rise/set searches need directions only. Evaluate illumination for readings.
@@ -55,8 +54,8 @@ export function observe(frame:Frame,world:World,site:Site,selected=companion(wor
   const eye=origin.clone().applyMatrix3(frame.rotation[world]).add(frame.centers[world])
   const mask=maskAt(frame,world,eye,source.clone().sub(eye))
   const {transmission,radius:ringRadius}=ringLight(world,origin,sun.vector)
-  const reflected=reflectedFlux(frame,world,source,origin,axes.up)
-  const normal=flux(sun.vector.length())
+  const reflected=reflectedFlux(frame,world,frame.centers.Sun,origin,axes.up)
+  const normal=flux(eye.distanceTo(frame.centers.Sun))
   const incidence=Math.PI/2-sun.altitude
   const direct=normal*Math.max(0,Math.sin(sun.altitude))*(1-mask.fraction)*transmission
   return {sun,other,mask,normal,incidence,direct,transmission,ringRadius,reflected}
@@ -169,7 +168,7 @@ export function marsTransit(ms:number,site:Site,id:'Phobos'|'Deimos'){
     const b=margin(right)
     if(a<0 && b>=0){
       let lo=left,hi=right
-      while(hi-lo>50){
+      while(hi-lo>1){
         const mid=Math.floor((lo+hi)/2)
         if(margin(mid)<0)lo=mid
         else hi=mid
