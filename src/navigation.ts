@@ -1,0 +1,335 @@
+import { Matrix4, Quaternion, Vector3 } from 'three'
+import { bodies, type Target } from './display'
+import type { snapshot } from './ephemeris'
+import { a, b, fixed, geodetic, localAxes, type Site } from './observer'
+
+export type Frame = ReturnType<typeof snapshot>
+export const targets = Object.keys(bodies) as Target[]
+export const pole = new Vector3(0,0,1)
+const up = new Vector3(0,1,0)
+const eye = .0017
+const clamp = (n: number, min=0, max=1) => Math.max(min, Math.min(n,max))
+const ease = (t: number) => clamp(t)**2*(3-2*clamp(t))
+const logMix = (a: number,b: number,t: number) => a*(b/a)**t
+const radius = (id: Target) => bodies[id].radius
+
+export function surfacePoint(id: Target, site: Site) {
+  return id === 'Earth' ? fixed(site) : localAxes(site.lat,site.lon).up.multiplyScalar(radius(id)+site.height)
+}
+
+export function coordinates(id: Target, p: Vector3): Site {
+  if (id === 'Earth') return geodetic(p)
+  return { lat: Math.atan2(p.z,Math.hypot(p.x,p.y)), lon: Math.atan2(p.y,p.x), height: p.length()-radius(id) }
+}
+
+export function localSun(frame: Frame, id: Target) {
+  return frame.centers.Sun.clone().sub(frame.centers[id]).applyMatrix3(frame.rotation[id].clone().transpose())
+}
+
+// Local apparent solar hour angle. Increasing local time follows the body's spin.
+export function solarHour(sun: Vector3, lon: number, spin = 1) {
+  return ((12 + spin*(lon-Math.atan2(sun.y,sun.x))*12/Math.PI)%24 + 24)%24
+}
+
+function look(forward: Vector3, vertical = pole) {
+  return new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(new Vector3(),forward,vertical))
+}
+
+// Use an arc instead of the chord through a body, including opposite points.
+function arc(from: Vector3,to: Vector3,t: number) {
+  const q = new Quaternion().setFromUnitVectors(from,to)
+  return from.clone().applyQuaternion(new Quaternion().slerp(q,t))
+}
+
+function horizon(site: Site, yaw: number, pitch: number) {
+  const axes = localAxes(site.lat,site.lon)
+  const forward = axes.north.multiplyScalar(Math.cos(yaw)).addScaledVector(axes.east,Math.sin(yaw))
+  return look(forward.multiplyScalar(Math.cos(pitch)).addScaledVector(axes.up,Math.sin(pitch)),axes.up)
+}
+
+type Transfer = {
+  type: 'fly' | 'land' | 'return'
+  elapsed: number; duration: number; dest: Target
+  start: Vector3; rotation: Quaternion; site?: Site
+}
+
+export class Navigation {
+  // Inertial km relative to anchor. Switching anchors preserves the camera pose.
+  anchor: Target = 'Earth'
+  selected: Target = 'Earth'
+  offset = new Vector3()
+  rotation = new Quaternion()
+  flight?: Transfer
+  site?: Site
+  pin?: Site
+  tracking = false
+  private earthView = false
+  private yaw = 0
+  private pitch = 0
+  speed = 1
+
+  constructor(frame: Frame, id: Target, angle?: number, range=4) {
+    this.anchor = this.selected = id
+    this.earthView = id === 'Moon' && angle === undefined
+    const source = id === 'Sun' || this.earthView ? 'Earth' : 'Sun'
+    const dir = frame.centers[source].clone().sub(frame.centers[id]).normalize()
+    if (angle !== undefined) dir.applyAxisAngle(dir.clone().cross(pole).normalize(),angle)
+    else if (id === 'Earth') {
+      const lon = Math.atan2(dir.y,dir.x)+1.26
+      dir.set(Math.cos(lon)*Math.cos(.24),Math.sin(lon)*Math.cos(.24),Math.sin(.24))
+    }
+    this.offset.copy(dir).multiplyScalar(range*radius(id))
+    this.rotation.copy(look(dir.negate()))
+  }
+
+  // Vector from camera to a body, before any GPU scaling.
+  center(f: Frame,id: Target) {
+    return f.centers[id].clone().sub(f.centers[this.anchor]).sub(this.offset)
+  }
+
+  private rebase(f: Frame,id: Target) {
+    this.offset.copy(this.center(f,id)).negate()
+    this.anchor = id
+  }
+
+  cancel() {
+    this.flight = undefined
+    this.tracking = this.earthView = false
+  }
+
+  // Look along the Sun's azimuth at the event, retaining the local horizon.
+  faceSun(f: Frame) {
+    if(!this.site)return
+    this.cancel()
+    const axes=localAxes(this.site.lat,this.site.lon)
+    const sun=localSun(f,this.anchor)
+    this.yaw=Math.atan2(sun.dot(axes.east),sun.dot(axes.north))
+    this.pitch=.03
+  }
+
+  focus(f: Frame,id: Target,track: boolean) {
+    if (this.site) {
+      const local = this.center(f,id).applyMatrix3(f.rotation[this.anchor].clone().transpose()).normalize()
+      const axes = localAxes(this.site.lat,this.site.lon)
+      this.yaw = Math.atan2(local.dot(axes.east),local.dot(axes.north))
+      this.pitch = Math.asin(clamp(local.dot(axes.up),-.9999,.9999))
+    }
+    this.cancel()
+    this.selected = id
+    this.tracking = track
+    this.rotation.copy(look(this.center(f,id)))
+  }
+
+  fly(f: Frame,id: Target) {
+    this.cancel()
+    this.selected = id
+    this.pin = undefined
+    this.site = undefined
+    this.flight = { type:'fly',dest:id,elapsed:0,duration:id==='Sun'||this.anchor==='Sun'?7:4.5,
+      start:this.offset.clone(),rotation:this.rotation.clone() }
+  }
+
+  // Intersect the reference ellipsoid analytically rather than picking mesh facets.
+  pick(f: Frame,ray: Vector3) {
+    if (this.flight || this.site) return
+    let nearest = Infinity
+    let hit: {id: Target; site: Site} | undefined
+    for (const id of targets) {
+      const inverse = f.rotation[id].clone().transpose()
+      const p = this.center(f,id).negate().applyMatrix3(inverse)
+      const v = ray.clone().applyMatrix3(inverse)
+      const radii = new Vector3(radius(id),radius(id),id==='Earth'?b:radius(id))
+      const origin = p.clone().divide(radii), step = v.clone().divide(radii)
+      const dot = origin.dot(step)
+      const disc = dot*dot-step.lengthSq()*(origin.lengthSq()-1)
+      if (disc<0 || dot>=0) continue
+      const distance = (-dot-Math.sqrt(disc))/step.lengthSq()
+      if (distance>=0 && distance<nearest) {
+        nearest = distance
+        hit = { id,site:coordinates(id,p.addScaledVector(v,distance)) }
+      }
+    }
+    if (hit) {
+      this.cancel()
+      this.rebase(f,hit.id)
+      this.selected = hit.id
+      this.pin = hit.id==='Sun' ? undefined : {...hit.site,height:eye}
+    } else this.pin = undefined
+    return hit?.id
+  }
+
+  land(f: Frame,site=this.pin) {
+    if (!site || this.anchor==='Sun' || this.site || this.flight) return
+    this.cancel()
+    this.selected=this.anchor
+    const inv = f.rotation[this.anchor].clone().transpose()
+    const q = new Quaternion().setFromRotationMatrix(new Matrix4().setFromMatrix3(inv))
+    this.flight = {type:'land',elapsed:0,duration:5,dest:this.anchor,site:{...site,height:eye},
+      start:this.offset.clone().applyMatrix3(inv),rotation:q.multiply(this.rotation)}
+    this.pin=undefined
+    this.yaw=this.pitch=0
+  }
+
+  leave() {
+    if (!this.site) return
+    this.cancel()
+    this.selected=this.anchor
+    this.flight={type:'return',elapsed:0,duration:4,dest:this.anchor,site:this.site,
+      start:surfacePoint(this.anchor,this.site),rotation:horizon(this.site,this.yaw,this.pitch)}
+    this.site=undefined
+  }
+
+  turn(dx: number,dy: number) {
+    this.cancel()
+    if (this.site) {
+      this.yaw += dx
+      this.pitch=clamp(this.pitch-dy,-1.55,1.55)
+    } else {
+      this.rotation.premultiply(new Quaternion().setFromAxisAngle(pole,-dx))
+        .multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-dy)).normalize()
+    }
+  }
+
+  // Parallel transport the heading with the observer when crossing either pole.
+  private walk(dx: number,dy: number,dz: number) {
+    const site=this.site!
+    site.height=clamp(site.height+dy,eye,100)
+    if (!dx && !dz) return
+    const axes=localAxes(site.lat,site.lon)
+    const forward=axes.north.clone().multiplyScalar(Math.cos(this.yaw)).addScaledVector(axes.east,Math.sin(this.yaw))
+    const right=forward.clone().cross(axes.up)
+    const next=coordinates(this.anchor,surfacePoint(this.anchor,site).addScaledVector(right,dx).addScaledVector(forward,dz))
+    const basis=localAxes(next.lat,next.lon)
+    forward.applyQuaternion(new Quaternion().setFromUnitVectors(axes.up,basis.up))
+    this.yaw=Math.atan2(forward.dot(basis.east),forward.dot(basis.north))
+    site.lat=next.lat
+    site.lon=next.lon
+  }
+
+  private approach(f: Frame,flight: Transfer,t: number,dt: number) {
+    const id=flight.dest
+    const start=flight.start
+    const from=start.clone().normalize()
+    const delta=f.centers[id].clone().sub(f.centers[this.anchor])
+    const dir=delta.clone().normalize()
+    const end=id==='Moon' ? f.centers.Earth.clone().sub(f.centers.Moon).normalize()
+      : id===this.anchor ? from : dir.clone().negate()
+    if (id===this.anchor) {
+      this.offset.copy(arc(from,end,ease(t))).multiplyScalar(logMix(start.length(),radius(id)*4,ease(t)))
+    } else {
+      // Departure arc, accelerated cruise above the orbital plane, arrival arc.
+      const side=dir.clone().addScaledVector(pole,.65).normalize()
+      const entry=dir.clone().negate().addScaledVector(pole,.65).normalize()
+      const d0=radius(this.anchor)*4, d1=radius(id)*4
+      if(t<.25) {
+        const s=ease(t*4)
+        this.offset.copy(arc(from,side,s)).multiplyScalar(logMix(start.length(),d0,s))
+      } else if(t<.8) {
+        const s=ease((t-.25)/.55)
+        const fraction=s**3/(s**3+(1-s)**3)
+        this.offset.copy(side).multiplyScalar(d0).lerp(delta.clone().addScaledVector(entry,d1),fraction)
+        this.offset.addScaledVector(pole,.12*delta.length()*Math.sin(Math.PI*fraction))
+      } else {
+        const local=arc(entry,end,ease((t-.8)*5)).multiplyScalar(d1)
+        this.offset.copy(delta).add(local)
+      }
+    }
+    // Rotate from the last pose. Interpolating repeatedly from the departure
+    // pose would switch hemispheres when a fast target crosses the antipode.
+    this.follow(f,id,dt,ease(t*5))
+    if(t===1) {
+      this.rebase(f,id)
+      this.tracking=true
+      this.earthView=id==='Moon'
+    }
+  }
+
+  private follow(f: Frame,id:Target,dt:number,acceleration=1) {
+    const goal=look(this.center(f,id))
+    const maxTurn=dt*(4+8*ease(acceleration))
+    this.rotation.rotateTowards(goal,Math.min(.21,maxTurn)*acceleration)
+  }
+
+  private vertical(f: Frame, flight: Transfer,t: number) {
+    const dest=flight.site!
+    const down=flight.type==='land'
+    const start=coordinates(this.anchor,flight.start)
+    const axis=localAxes(dest.lat,dest.lon).up
+    const direction=arc(localAxes(start.lat,start.lon).up,axis,ease(t*2))
+    const height=logMix(Math.max(eye,start.height),down?eye:3*radius(this.anchor),ease(t))
+    const point=surfacePoint(this.anchor,{lat:Math.asin(clamp(direction.z,-1,1)),
+      lon:Math.atan2(direction.y,direction.x),height})
+    this.offset.copy(point).applyMatrix3(f.rotation[this.anchor])
+    const nadir=look(axis.negate(),localAxes(dest.lat,dest.lon).north)
+    const local=flight.rotation.clone().slerp(nadir,ease(t*2))
+    if (down) local.slerp(horizon(dest,0,0),ease((t-.42)/.58))
+    this.rotation.setFromRotationMatrix(new Matrix4().setFromMatrix3(f.rotation[this.anchor])).multiply(local)
+    if (down && t===1) this.site=dest
+  }
+
+  // Resolve penetration against all three bodies in camera-relative coordinates.
+  private protect(f: Frame) {
+    for (const id of targets) {
+      const p=this.center(f,id).negate()
+      if(p.length()>radius(id)+eye) continue
+      if(!p.lengthSq()) p.copy(pole)
+      p.applyMatrix3(f.rotation[id].clone().transpose())
+      const r=radius(id), polar=id==='Earth'?b:r
+      const min=1/p.clone().normalize().divide(new Vector3(r,r,polar)).length()+eye
+      if(p.length()<min) {
+        const correction=p.clone().setLength(min).sub(p).applyMatrix3(f.rotation[id])
+        this.offset.add(correction)
+      }
+    }
+  }
+
+  velocity(f: Frame) {
+    if(this.site) return .002*this.speed
+    return Math.max(.002,Math.min(...targets.map(id=>this.center(f,id).length()-radius(id)))*.65)*this.speed
+  }
+
+  update(f: Frame,dt: number,keys: Set<string>,seek=false) {
+    const input=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b))
+    const direction=new Vector3(input('KeyD','KeyA'),input('KeyE','KeyQ'),input('KeyW','KeyS'))
+    if (direction.lengthSq()) {
+      this.cancel()
+      const fast=keys.has('ShiftLeft')||keys.has('ShiftRight')
+      const slow=keys.has('ControlLeft')||keys.has('ControlRight')
+      const step=dt*this.velocity(f)*(slow ? .1 : fast ? 8 : 1)
+      direction.normalize().multiplyScalar(step)
+      if(this.site) this.walk(direction.x,direction.y,direction.z)
+      else {
+        direction.z*=-1
+        direction.applyQuaternion(this.rotation)
+        // Bound each step by actual clearance so high multipliers cannot tunnel.
+        for(const id of targets) {
+          const p=this.center(f,id).negate().applyMatrix3(f.rotation[id].clone().transpose())
+          const height=coordinates(id,p).height
+          if(direction.dot(p.applyMatrix3(f.rotation[id]))<0)
+            direction.clampLength(0,Math.max(0,height-eye))
+        }
+        this.offset.add(direction)
+      }
+    }
+    if(this.flight) {
+      const flight=this.flight
+      const t=Math.min(1,(flight.elapsed+=dt)/flight.duration)
+      if(flight.type==='fly') this.approach(f,flight,t,dt)
+      else this.vertical(f,flight,t)
+      if(t===1) this.flight=undefined
+    } else if(this.site) {
+      this.offset.copy(surfacePoint(this.anchor,this.site)).applyMatrix3(f.rotation[this.anchor])
+      if(this.tracking) this.focus(f,this.selected,true)
+      this.rotation.setFromRotationMatrix(new Matrix4().setFromMatrix3(f.rotation[this.anchor]))
+        .multiply(horizon(this.site,this.yaw,this.pitch))
+    } else {
+      if(this.earthView) this.offset.copy(f.centers.Earth).sub(f.centers.Moon).setLength(4*radius('Moon'))
+      if(this.earthView || this.tracking) {
+        // A manual calendar edit replaces the whole observation synchronously.
+        if(seek) this.rotation.copy(look(this.center(f,this.selected)))
+        else this.follow(f,this.selected,dt)
+      }
+    }
+    if(!this.site) this.protect(f)
+  }
+}

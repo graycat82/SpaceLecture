@@ -1,6 +1,22 @@
 export const START = Date.UTC(1900, 0, 1)
 export const END = Date.UTC(2101, 0, 1)
-type Zone = 'KST' | 'UTC'
+export type Zone = 'KST' | 'UTC'
+export const steps = {year:0,month:0,day:86400000,hour:3600000,minute:60000,second:1000}
+
+// Calendar months are independent of the continuous mean-month playback rate.
+export function shift(ms: number, zone: Zone, field: keyof typeof steps, amount: number) {
+  let next=ms+steps[field]*amount
+  if(field==='year'||field==='month') {
+    const date=new Date(ms+offset(zone))
+    const day=date.getUTCDate()
+    date.setUTCDate(1)
+    date.setUTCMonth(date.getUTCMonth()+(field==='year'?12:1)*amount)
+    const end=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+1,0))
+    date.setUTCDate(Math.min(day,end.getUTCDate()))
+    next=date.getTime()-offset(zone)
+  }
+  return Math.min(END-1,Math.max(START,next))
+}
 
 function offset(zone: Zone) {
   return zone === 'KST' ? 9 * 3600000 : 0

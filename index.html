@@ -25,30 +25,60 @@
     </section>
     <section id="settings" hidden>
       <h2>표시 설정</h2><div id="switches"></div>
-      <p>H · 화면 숨김 및 복원<br>드래그 / A D · 회전　휠 / W S · 확대<br>Space · 재생 및 정지</p>
+      <label><input type="checkbox" id="showSolar" checked>현지 태양시</label>
+      <p>드래그 · 시선　휠 · 속도<br>WASD · 이동　Q / E · 하강 / 상승<br>Shift / Ctrl · 가속 / 정밀 이동<br>F / G · 초점 / 이동　Esc · 취소<br>H · 숨김　L / O · 이름 / 궤도<br>I / T · 정보 / 시간　Space · 재생</p>
       <a href="credits.html" target="_blank" rel="noopener">지도 출처와 이용 조건 ↗</a>
     </section>
     <section id="info" hidden>
       <h2></h2><dl></dl>
       <p id="description"></p>
-      <button id="center" data-icon="center">기본 시점으로</button>
+      <button id="center" data-icon="center">선택 천체로 이동</button>
+      <form id="site">
+        <h3>착륙 지점</h3>
+        <label>위도 <input name="lat" type="number" min="-90" max="90" step="any" value="37.5665" required></label>
+        <label>경도 <input name="lon" type="number" min="-180" max="180" step="any" value="126.978" required></label>
+        <button>지점 선택</button>
+      </form>
+    </section>
+    <section id="timeline" hidden>
+      <h2>시간 탐색</h2>
+      <div class="row"><button data-step="-1" data-unit="day">−1일</button>
+        <button data-step="1" data-unit="day">+1일</button></div>
+      <div class="row"><button data-step="-1">−</button>
+        <select id="unit" aria-label="휠 및 탐색 단위">
+          <option value="year">년</option><option value="month">월</option><option value="day">일</option>
+          <option value="hour" selected>시</option><option value="minute">분</option><option value="second">초</option>
+        </select><button data-step="1">+</button></div>
+      <input type="range" min="-60" max="60" value="0" id="scrub" aria-label="시간 탐색">
+      <p>날짜나 단위 위에서 휠을 돌리거나 눈금을 드래그하세요. 월말은 대상 월의 말일까지 이동합니다. 다른 탭에 머무는 동안은 일시정지합니다.</p>
+      <button id="event" hidden>태양 중심의 지평선 통과 찾기</button>
     </section>
     <div id="selection">
       <div id="name"><small></small><h1></h1></div>
       <div id="numbers"></div>
-      <button data-panel="info" data-icon="info" aria-label="천체 정보">천체 정보</button>
+      <div id="status"></div>
+      <div class="row"><button data-panel="info" data-icon="info" aria-label="천체 정보">천체 정보</button>
+      <button id="land" hidden>이곳에 착륙</button><button id="return" hidden>우주로 복귀</button>
+      <button id="cancel" hidden>취소</button></div>
     </div>
     <div id="clock">
       <button id="play" data-icon="pause" aria-label="일시정지"></button>
-      <input type="datetime-local" step="1" aria-label="한국 표준시">
-      <span>KST</span>
-      <select aria-label="시간 배속">
+      <button id="reverse" title="재생 방향 전환" aria-label="역재생">◀</button>
+      <input id="instant" type="datetime-local" step="1" aria-label="한국 표준시">
+      <button id="zone">KST</button>
+      <select id="rate" aria-label="시간 배속">
         <option value="1">실시간</option><option value="3600">1시간 / 초</option>
         <option value="86400">1일 / 초</option><option value="2629746">1개월 / 초</option>
+        <option value="31556952">1년 / 초</option><option value="custom">직접 배속</option>
       </select>
+      <input id="custom" hidden type="number" min=".01" max="31556952" step="any" value="60" aria-label="초당 진행 초">
       <button id="now" aria-label="현재 시각">현재</button>
+      <button data-panel="timeline" aria-label="시간 탐색">탐색</button>
+      <output id="solar" hidden></output>
     </div>
+    <div id="fast" hidden>고배속에서는 자전이 역행해 보일 수 있습니다. <button id="precise">실시간</button></div>
     <div id="hint" role="status"></div>
+    <div id="pin" hidden aria-hidden="true"></div>
   </main>
   <script type="module" src="/src/app.ts"></script>
 </body>

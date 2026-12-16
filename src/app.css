@@ -48,6 +48,8 @@ h1 { font-size:clamp(34px,3.5vw,62px); line-height:1.2; font-weight:550; letter-
 option { background:#101b29 }
 #hint,#loading { top:var(--edge); padding:10px 16px; font-size:13px }
 #hint:empty { display:none }
+#pin { position:fixed; width:13px; height:13px; border:2px solid #fff; background:#ecac46;
+  border-radius:50%; box-shadow:0 0 0 4px #131c3080; transform:translate(-50%,-50%); z-index:-1 }
 .minimal header,.minimal #numbers,.minimal #selection button,.minimal #clock :is(button,select) { display:none }
 .minimal #selection { bottom:24px }
 .minimal h1 { font-size:24px; margin:0 }
@@ -65,3 +67,37 @@ option { background:#101b29 }
   #selection { bottom:98px }
   section { width:calc(100vw - 2 * var(--edge)) }
 }
+
+/* Navigation and surface controls stay above the clock at small desktop sizes. */
+.row, #results div { display:flex; align-items:center; gap:6px; margin-top:8px }
+#search { width:375px; padding:14px }
+#results div { gap:4px }
+#results button { width:auto; flex:1; justify-content:center; padding:0 7px; font-size:13px }
+#results button:not([data-body]):before { display:none }
+#results button[data-body] { flex:1 1 auto; justify-content:flex-start; font-size:14px }
+#results button:not([data-body]) { flex:0 0 auto; background:#ffffff0e; height:32px }
+#results button { white-space:nowrap; padding:0 6px }
+@media(max-height:630px) {
+  #search { padding:9px }
+  #results div { margin-top:4px }
+  #results button { height:32px }
+}
+#results button:hover { background:#315374 }
+#numbers { margin:6px 0 }
+#status { font-size:13px; color:#c6eaff; line-height:1.8; white-space:pre-line }
+#selection { bottom:112px; max-width: min(42vw,400px) }
+#selection button { padding:0 11px; height:38px }
+#selection:has(#land:not([hidden])) #status { background:#0d1929e6; padding:5px 9px; border-radius:8px }
+#site label { justify-content:space-between; margin:8px 0 }
+#site input,#unit { padding:7px; border-radius:6px; border:var(--line); background:#111f30; width:65% }
+#timeline .row button { flex:1 }
+#timeline input { width:100%; margin:18px 0 0 }
+#clock #reverse[aria-pressed=true],#land,#return { background:#29536b }
+#clock #custom { width:85px }
+#solar,#fast { position:absolute; left:50%; transform:translateX(-50%); background:var(--glass); border:var(--line); border-radius:10px; padding:4px 10px; font-size:13px; white-space:nowrap }
+#solar { bottom:calc(100% + 6px); color:#fed592 }
+#fast { top:90px; pointer-events:auto }
+#fast button { display:inline-flex; height:26px; margin-left:5px }
+.minimal #status,.minimal #fast,.minimal #hint,.minimal #custom,.minimal #solar { display:none }
+@media(max-width:1100px) { #hint { top:26px; font-size:11px } }
+@media(max-width:760px) { #selection { max-width:95vw } #clock { flex-wrap:wrap; width:96vw; justify-content:center } }

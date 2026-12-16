@@ -8,6 +8,9 @@ import { decode } from 'tiff'
 import { AstroTime } from 'astronomy-engine'
 import { positions, snapshot } from './ephemeris'
 import { bodies, type Settings, type Target } from './display'
+import { type Navigation, targets, surfacePoint } from './navigation'
+import { a, b } from './observer'
+import ground from './ground.frag?raw'
 import surface from './surface.frag?raw'
 import sky from './sky.frag?raw'
 
@@ -67,13 +70,15 @@ export async function createScene(canvas: HTMLCanvasElement) {
     load(bodies.Earth.file), load('2k_earth_nightmap.jpg'), load('8k_earth_clouds.jpg', true),
     load('2k_earth_specular_map.tif', true), load('starmap_4k.jpg'),
   ])
-  const textures = new Map<Target, Promise<Texture>>([['Earth', Promise.resolve(day)]])
+  const textures: Partial<Record<Target,Texture>> = {Earth:day}
   const u = {
     body: { value: 0 }, surface: { value: day }, nightMap: { value: night },
     cloudsMap: { value: cloudsMap }, oceanMap: { value: ocean },
     sky: { value: stars }, patterns: { value: null as Texture | null },
     exposure: { value: 1.2 }, drift: { value: 0 }, radiusSin: { value: 0 },
     center: { value: new Vector3() }, light: { value: new Vector3() }, sunlight: { value: new Vector3() },
+    solarDirection: { value: new Vector3() }, solarRadius: { value: 0 },
+    airBlend: { value: 0 }, zenith: { value: new Vector3() },
     localLight: { value: new Vector3() },
     air: { value: true }, clouds: { value: true }, shadow: { value: true },
     equator: { value: false }, grid: { value: false }, ecliptic: { value: false },
@@ -105,98 +110,143 @@ export async function createScene(canvas: HTMLCanvasElement) {
   const axis = new Line(new BufferGeometry().setFromPoints([new Vector3(0,-1.31,0),new Vector3(0,1.31,0)]),
     new LineBasicMaterial({ color: 0x96e5ff }))
   const orbit = new Line(new BufferGeometry(), new LineBasicMaterial({ color: 0x7f9bb3 }))
-  scene.add(globe, background, axis, orbit)
-  let target: Target = 'Earth'
-  let request = 0
-  let longitude = 0, latitude = 0, distance = 4
-  let trackEarth = false
-  let orbitEpoch = -Infinity
+  scene.add(background, axis, orbit)
+  // Render far to near. Compress distance and radius together so angular size
+  // survives the journey between the Sun and a metre-high surface observer.
+  const models = targets.map((id,index) => {
+    const uniforms = { ...u, body:{value:index}, surface:{value:day},
+      sunlight:{value:new Vector3()}, localLight:{value:new Vector3()} }
+    const material = new ShaderMaterial({ uniforms, vertexShader:globe.material.vertexShader,
+      fragmentShader:surface, depthTest:false, depthWrite:true })
+    const mesh = new Mesh(globe.geometry,material)
+    scene.add(mesh)
+    return {id,mesh,uniforms}
+  })
+  const local = { ...u, inverse:{value:new Matrix4()}, origin:{value:new Vector3()},
+    c:{value:0}, polar:{value:1}, anchorMeters:{value:new Vector3()} }
+  const terrain = new Mesh(background.geometry,new ShaderMaterial({
+    uniforms:local,vertexShader:background.material.vertexShader,fragmentShader:ground,
+    side:BackSide,depthTest:false,depthWrite:false,
+  }))
+  terrain.renderOrder=10
+  scene.add(terrain)
   let figures: Promise<Texture> | undefined
+  let orbitEpoch=-Infinity
+  let orbitBody: Target | undefined
 
-  function viewpoint(frame: Frame, angle?: number, range = 4) {
-    trackEarth = target === 'Moon' && angle === undefined
-    const origin = frame.centers[target]
-    const source = target === 'Sun' || (target === 'Moon' && angle === undefined) ? 'Earth' : 'Sun'
-    const dir = frame.centers[source].clone().sub(origin).normalize()
-    if (angle !== undefined) dir.applyAxisAngle(new Vector3().crossVectors(dir,pole).normalize(), angle)
-    longitude = Math.atan2(dir.y, dir.x) + (angle === undefined && target === 'Earth' ? 1.26 : 0)
-    latitude = angle === undefined && target === 'Earth' ? .24 : Math.asin(dir.z)
-    distance = range
+  const pending = new Map<Target,Promise<void>>()
+  const failed=new Set<Target>()
+  function prepare(id: Target) {
+    if (!textures[id] && !pending.has(id)) {
+      pending.set(id,load(bodies[id].file).then(texture=>{ textures[id]=texture })
+        .finally(()=>pending.delete(id)))
+    }
+    return pending.get(id)
   }
 
-  async function select(next: Target, frame: Frame) {
-    const id = ++request
-    if (!textures.has(next)) textures.set(next, load(bodies[next].file).catch(error => {
-      textures.delete(next)
-      throw error
-    }))
-    const map = await textures.get(next)!
-    if (id !== request) return false
-    target = next
-    u.surface.value = map
-    u.body.value = target === 'Earth' ? 0 : target === 'Moon' ? 1 : 2
-    globe.scale.y = target === 'Earth' ? 0.99664718 : 1
-    orbitEpoch = -Infinity
-    viewpoint(frame)
-    return true
+  function ray(x: number,y: number) {
+    const rect=canvas.getBoundingClientRect()
+    return new Vector3((x-rect.left)*2/rect.width-1,1-(y-rect.top)*2/rect.height,.5)
+      .unproject(camera).normalize()
   }
 
-  function move(dx: number, dy: number, zoom = 0) {
-    if (dx || dy) trackEarth = false
-    longitude += dx
-    latitude = Math.max(-1.56, Math.min(1.56, latitude + dy))
-    distance = Math.max(1.35, Math.min(90, distance * Math.exp(zoom)))
-  }
-
-  function draw(frame: Frame, settings: Settings, guides: boolean, dt: number, fixedExposure = false) {
-    const w = canvas.clientWidth, h = canvas.clientHeight
-    const ratio = Math.min(devicePixelRatio, 1.5)
-    if (canvas.width !== Math.floor(w*ratio) || canvas.height !== Math.floor(h*ratio)) {
-      renderer.setDrawingBufferSize(w, h, ratio)
-      camera.aspect = w / h
+  function draw(frame: Frame, nav: Navigation, settings: Settings, guides: boolean, dt: number, fixedExposure=false) {
+    const w=canvas.clientWidth, h=canvas.clientHeight
+    const ratio=Math.min(devicePixelRatio,1.5)
+    if (canvas.width!==Math.floor(w*ratio) || canvas.height!==Math.floor(h*ratio)) {
+      renderer.setDrawingBufferSize(w,h,ratio)
+      camera.aspect=w/h
       camera.updateProjectionMatrix()
     }
-    if (trackEarth) viewpoint(frame, undefined, distance)
-    camera.position.set(Math.cos(longitude)*Math.cos(latitude), Math.sin(longitude)*Math.cos(latitude),
-      Math.sin(latitude)).multiplyScalar(distance)
-    camera.lookAt(0,0,0)
+    camera.quaternion.copy(nav.rotation)
     camera.updateMatrixWorld()
-    background.position.copy(camera.position)
-    // SphereGeometry local axes are prime meridian, north, west.
-    globe.quaternion.setFromRotationMatrix(new Matrix4().setFromMatrix3(frame.rotation[target]).multiply(
-      new Matrix4().makeRotationX(Math.PI / 2)))
-    axis.quaternion.copy(globe.quaternion)
-    axis.visible = guides && settings.axis
-    orbit.visible = guides && settings.orbit && target !== 'Sun'
-    if (orbit.visible) {
-      if (Math.abs(frame.ms - orbitEpoch) > 3600000) {
-        orbit.geometry.dispose()
-        orbit.geometry = new BufferGeometry().setFromPoints(orbitPoints(target, frame.ms))
-        orbitEpoch = frame.ms
-      }
-      orbit.position.copy(frame.centers[target === 'Earth' ? 'Sun' : 'Earth'])
-        .sub(frame.centers[target]).divideScalar(bodies[target].radius)
+    const sorted = models.map(model=>{
+      const center=nav.center(frame,model.id)
+      return {...model,center,range:center.length()/bodies[model.id].radius}
+    }).sort((x,y)=>y.center.length()-x.center.length())
+    const nearest=sorted.reduce((x,y)=>x.range<y.range?x:y)
+    const {id:target,center,range}=nearest
+    const selected=sorted.find(item=>item.id===nav.selected)!
+    u.center.value.copy(center).normalize()
+    u.radiusSin.value=1/range
+    u.body.value=nearest.uniforms.body.value
+    u.surface.value=textures[target] ?? day
+    u.light.value.copy(frame.centers.Sun).sub(frame.centers[target]).normalize()
+    const solar=nav.center(frame,'Sun')
+    u.solarRadius.value=bodies.Sun.radius/solar.length()
+    u.solarDirection.value.copy(solar).normalize()
+    u.zenith.value.copy(u.center.value).negate()
+    u.airBlend.value=target==='Earth' && settings.air ? Math.max(0,1-Math.max(0,range-1)*16) : 0
+    const phase=(1-selected.center.clone().normalize().dot(
+      frame.centers.Sun.clone().sub(frame.centers[nav.selected]).normalize()))/2
+    const goal=target==='Sun'?1:1.64-.52*phase
+    u.exposure.value=fixedExposure?1.25:goal+(u.exposure.value-goal)*Math.exp(-dt*4)
+    u.drift.value=(frame.ms/86400000*.022)%1
+    for (const key of ['air','clouds','shadow','stars','galaxy'] as const) u[key].value=settings[key]
+    for (const key of ['equator','grid','ecliptic','figures'] as const) u[key].value=guides && settings[key]
+    if (u.figures.value && !figures) {
+      figures=load('constellation_figures.jpg',true)
+      figures.then(texture=>{u.patterns.value=texture}).catch(()=>canvas.dispatchEvent(new Event('maperror')))
     }
 
-    u.center.value.copy(camera.position).normalize().negate()
-    u.radiusSin.value = 1/distance
-    u.light.value.copy(frame.centers.Sun).sub(frame.centers[target]).normalize()
-    u.sunlight.value.copy(u.light.value).transformDirection(camera.matrixWorldInverse)
-    u.localLight.value.copy(u.light.value).applyQuaternion(globe.quaternion.clone().invert())
-    const phase = (1 - u.center.value.dot(u.light.value)) / 2
-    const goal = target === 'Sun' ? 1 : 1.64 - .52 * phase
-    u.exposure.value = fixedExposure ? 1.25 : goal + (u.exposure.value-goal)*Math.exp(-dt*4)
-    u.drift.value = (frame.ms / 86400000 * .022) % 1
-    for (const key of ['air','clouds','shadow','stars','galaxy'] as const) u[key].value = settings[key]
-    for (const key of ['equator','grid','ecliptic','figures'] as const) u[key].value = guides && settings[key]
-    if (u.figures.value && !figures) {
-      figures = load('constellation_figures.jpg', true)
-      figures.then(texture => { u.patterns.value = texture }).catch(() => {
-        canvas.dispatchEvent(new Event('maperror'))
-      })
+    terrain.visible=range<1.045 && target!=='Sun'
+    if (terrain.visible) {
+      // Evaluate the small difference |eye|²-1 on CPU before float conversion.
+      const inv=frame.rotation[target].clone().transpose()
+      local.inverse.value.setFromMatrix3(inv)
+      local.polar.value=target==='Earth'?a/b:1
+      local.origin.value.copy(center).negate().applyMatrix3(inv).divideScalar(bodies[target].radius)
+      local.anchorMeters.value.copy(local.origin.value).multiplyScalar(bodies[target].radius*1000)
+      for (const key of ['x','y','z'] as const) local.anchorMeters.value[key]%=1024
+      local.origin.value.z*=local.polar.value
+      local.c.value=local.origin.value.lengthSq()-1
+      u.localLight.value.copy(u.light.value).applyMatrix3(inv)
     }
-    renderer.render(scene, camera)
-    return { phase, height: (distance-1)*bodies[target].radius, target, distance }
+    for(const [index,{id,mesh,uniforms,center:p,range:r}] of sorted.entries()){
+      const size=4/r
+      // Offscreen targets load on demand, or earlier when selected for approach.
+      if (!textures[id] && !pending.has(id) && !failed.has(id)) {
+        const screen=p.clone().project(camera)
+        if(screen.z<1 && Math.abs(screen.x)<1.15 && Math.abs(screen.y)<1.15)
+          prepare(id)?.catch(()=>{failed.add(id); canvas.dispatchEvent(new Event('maperror'))})
+      }
+      mesh.visible=!(terrain.visible && id===target) && !!textures[id]
+      mesh.renderOrder=index
+      mesh.position.copy(p).setLength(4)
+      mesh.scale.set(size,id==='Earth'?size*b/a:size,size)
+      mesh.quaternion.setFromRotationMatrix(new Matrix4().setFromMatrix3(frame.rotation[id])
+        .multiply(new Matrix4().makeRotationX(Math.PI/2)))
+      uniforms.surface.value=textures[id] ?? day
+      const light=frame.centers.Sun.clone().sub(frame.centers[id]).normalize()
+      uniforms.sunlight.value.copy(light).transformDirection(camera.matrixWorldInverse)
+      uniforms.localLight.value.copy(light).applyQuaternion(mesh.quaternion.clone().invert())
+    }
+    axis.visible=guides && settings.axis && !terrain.visible
+    axis.position.copy(selected.mesh.position)
+    axis.scale.copy(selected.mesh.scale)
+    axis.quaternion.copy(selected.mesh.quaternion)
+    axis.renderOrder=5
+    orbit.visible=guides && settings.orbit && nav.selected!=='Sun' && !terrain.visible
+    if(orbit.visible) {
+      const id=nav.selected
+      if(orbitBody!==id || Math.abs(frame.ms-orbitEpoch)>3600000){
+        orbit.geometry.dispose()
+        orbit.geometry=new BufferGeometry().setFromPoints(orbitPoints(id,frame.ms))
+        orbitEpoch=frame.ms
+        orbitBody=id
+      }
+      orbit.position.copy(nav.center(frame,id==='Earth'?'Sun':'Earth')).multiplyScalar(4/selected.center.length())
+      orbit.scale.setScalar(4/selected.range)
+      orbit.renderOrder=4
+    }
+    let marker: Vector3 | undefined
+    if(nav.pin && guides) {
+      const p=surfacePoint(nav.anchor,nav.pin).applyMatrix3(frame.rotation[nav.anchor])
+      const relative=p.clone().add(nav.center(frame,nav.anchor))
+      if(relative.dot(p)<0) marker=relative.project(camera)
+    }
+    renderer.render(scene,camera)
+    return {phase,height:selected.center.length()-bodies[nav.selected].radius,marker}
   }
-  return { select, move, draw, viewpoint }
+  return { prepare, ray, draw }
 }
