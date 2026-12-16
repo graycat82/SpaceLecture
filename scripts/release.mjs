@@ -41,7 +41,7 @@ try{
     ?{args:['--enable-unsafe-swiftshader']}:{channel})
   const errors=[],paths=new Set()
   const report={base,channel,version:browser.version(),errors}
-  async function open(url){
+  async function open(url,checkEclipse=false){
     const page=await browser.newPage({viewport:{width:1120,height:720}})
     page.setDefaultTimeout(60000)
     page.on('pageerror',e=>errors.push(e.message))
@@ -54,6 +54,26 @@ try{
     page.on('requestfailed',r=>{
       if(!/ABORT|cancel/i.test(r.failure()?.errorText||''))errors.push(r.url())
     })
+    if(checkEclipse){
+      // Read the first surface render, not a screenshot taken after late maps arrive.
+      await page.addInitScript(()=>{
+        const observer=new MutationObserver(()=>{
+          const canvas=document.querySelector('canvas[data-mode=surface]')
+          if(!canvas)return
+          observer.disconnect()
+          const gl=canvas.getContext('webgl2')
+          const width=Math.floor(canvas.height*.13)
+          const rgba=new Uint8Array(width*4)
+          gl.readPixels(canvas.width>>1,canvas.height>>1,width,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba)
+          window.eclipse=[rgba[0],Math.max(...rgba.filter((_,i)=>i>=width*3&&i%4===0))]
+        })
+        observer.observe(document,{subtree:true,attributes:true,attributeFilter:['data-mode']})
+      })
+      if(!remote)await page.route('**/4k_moon.webp',async route=>{
+        await new Promise(resolve=>setTimeout(resolve,1100))
+        await route.continue()
+      })
+    }
     await page.goto(url)
     await page.waitForSelector('canvas[data-mode]:not([aria-busy])')
     return page
@@ -76,7 +96,10 @@ try{
   await page.click('#share')
   const link=await page.inputValue('#link')
   assert.ok(link.startsWith(base+'#scene='))
-  const shared=await open(link)
+  const shared=await open(link,true)
+  report.eclipse=await shared.evaluate(()=>window.eclipse)
+  console.log('first eclipse frame',report.eclipse)
+  assert.ok(report.eclipse[0]<55&&report.eclipse[1]>95,'missing lunar disc or corona')
   assert.equal(await shared.inputValue('#instant'),'2024-04-08T18:40:01')
   assert.equal(await shared.getAttribute('#play','aria-label'),'재생')
   assert.ok(await shared.isChecked('#scope'))

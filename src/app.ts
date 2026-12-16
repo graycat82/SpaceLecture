@@ -338,8 +338,7 @@ async function start() {
       await orbits.prepare(ms)
       const next=snapshot(ms)
       const s=typeof source==='string'?preset(source,next):source
-      await Promise.all([scene.prepare(s.pose.anchor),scene.prepare(s.pose.selected),
-        s.pose.site?scene.prepare(s.clock.watch):undefined])
+      await scene.prepareView(next,s.pose,s.clock.watch)
       frame=next
       nav.restore(s.pose)
       time.restore(s.clock,ms)
@@ -465,11 +464,14 @@ async function start() {
     }
     requestAnimationFrame(draw)
   }
+  if(shared&&!await open(shared)){
+    recover('공유 장면의 관측 자료를 받지 못했습니다. 연결을 확인한 후 다시 시도하세요.')
+    return
+  }
   ui.hidden=false
   loading.hidden=true
   canvas.focus()
-  if(shared)await open(shared)
-  else notify(invalid?'잘못된 장면 또는 지원하지 않는 버전입니다. 기본 화면을 엽니다.':'H · 화면 숨김　드래그 · 시선　클릭 · 착륙 지점')
+  if(!shared)notify(invalid?'잘못된 장면 또는 지원하지 않는 버전입니다. 기본 화면을 엽니다.':'H · 화면 숨김　드래그 · 시선　클릭 · 착륙 지점')
   requestAnimationFrame(draw)
 }
 start().catch(error=>{

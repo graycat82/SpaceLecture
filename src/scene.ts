@@ -16,7 +16,7 @@ import { bodies, isSatellite, type Settings, type SceneTarget as Target } from '
 import { type Navigation, targets, surfacePoint, coordinates } from './navigation'
 import { makeRing } from './rings'
 import profile from './rings.glsl?raw'
-import { apparentSun, companionsOf, solarMask, flux, refraction } from './observation'
+import { apparentSun, companionsOf, eclipse, solarMask, flux, refraction } from './observation'
 import shadowCode from './shadow.glsl?raw'
 import ground from './ground.frag?raw'
 import surface from './surface.frag?raw'
@@ -185,6 +185,28 @@ export async function createScene(canvas: HTMLCanvasElement) {
         .finally(()=>pending.delete(id)))
     }
     return pending.get(id)
+  }
+
+  // An eclipse is misleading if the Sun appears before the foreground disc.
+  // Determine the required maps at the destination, before changing the live camera.
+  function prepareView(frame:Frame,pose:ReturnType<Navigation['pose']>,watch:Target){
+    const {anchor,selected,site}=pose
+    const required=new Set<Target>([anchor,selected])
+    if(site)required.add(watch)
+    if(anchor!=='Sun'){
+      const offset=site?surfacePoint(anchor,site).applyMatrix3(frame.rotation[anchor]):
+        new Vector3(...pose.offset)
+      const eye=offset.add(frame.centers[anchor])
+      const sun=apparentSun(frame).sub(eye)
+      for(const id of companionsOf(anchor)){
+        const blocker=frame.centers[id].clone().sub(eye)
+        if(eclipse(sun,blocker,bodies[id].radius).fraction>0){
+          required.add('Sun')
+          required.add(id)
+        }
+      }
+    }
+    return Promise.all(Array.from(required,prepare))
   }
 
   function ray(x: number,y: number) {
@@ -441,5 +463,5 @@ export async function createScene(canvas: HTMLCanvasElement) {
   const limit=Math.min(renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
     ...gl.getParameter(gl.MAX_VIEWPORT_DIMS))
   const diagnostics=new URLSearchParams(location.search).has('metrics')
-  return { prepare, ray, draw, displayScale, limit, quality }
+  return { prepare, prepareView, ray, draw, displayScale, limit, quality }
 }
