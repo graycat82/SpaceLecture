@@ -15,7 +15,9 @@ import { bodies, isSatellite, parentOf, type Settings, type SceneTarget as Targe
 import { type Navigation, targets, surfacePoint, coordinates } from './navigation'
 import { makeRing } from './rings'
 import profile from './rings.glsl?raw'
-import { apparentSun, companionsOf, eclipse, solarMask, flux, refraction } from './observation'
+import { apparentSun, flux, refraction } from './observation'
+import { blockerCenter, candidates, maskAt } from './occultation'
+import { bounce, ringLight } from './lighting'
 import shadowCode from './shadow.glsl?raw'
 import ground from './ground.frag?raw'
 import surface from './surface.frag?raw'
@@ -67,13 +69,13 @@ export async function createScene(canvas: HTMLCanvasElement) {
   const textures: Partial<Record<Target,Texture>> = {Earth:day,Sun:photosphere}
   // Shared shadow calculation, independent uniforms for each coordinate frame.
   const lighting=()=>({
-    sourcePos:{value:new Vector3()}, blockers:{value:Array.from({length:7},()=>new Vector3())},
-    sizes:{value:new Float32Array(7)}, count:{value:0},
-    sourceSize:{value:0}, irradiance:{value:1},
+    sourcePos:{value:new Vector3()}, occluders:{value:new Float32Array(30*4)},
+    bouncePos:{value:new Vector3()}, bouncePower:{value:0}, count:{value:0},
+    prime:{value:new Vector3()}, sourceSize:{value:0}, irradiance:{value:1},
   })
   const u = {
     planetAxis:{value:new Vector3()}, wind:{value:0}, gas:{value:false}, metersPerUnit:{value:1},
-    ...lighting(), visibility:{value:1},
+    ...lighting(), visibility:{value:1}, opaqueVisibility:{value:1},
     body: { value: 0 }, surface: { value: day }, nightMap: { value: night },
     cloudsMap: { value: cloudsMap }, oceanMap: { value: ocean },
     sky: { value: null as Texture|null }, patterns: { value: null as Texture | null },
@@ -170,12 +172,6 @@ export async function createScene(canvas: HTMLCanvasElement) {
     return pending.get(id)
   }
 
-  // Shared links and live date changes require the same foreground discs.
-  function blockers(frame:Frame,anchor:Target,eye:Vector3,sun:Vector3){
-    return companionsOf(anchor).filter(id=>
-      eclipse(sun,frame.centers[id].clone().sub(eye),bodies[id].radius).fraction>0)
-  }
-
   // An eclipse is misleading if the Sun appears before the foreground disc.
   // Determine the required maps at the destination, before changing the live camera.
   function prepareView(frame:Frame,pose:ReturnType<Navigation['pose']>,watch:Target){
@@ -187,7 +183,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
         new Vector3(...pose.offset)
       const eye=offset.add(frame.centers[anchor])
       const sun=apparentSun(frame).sub(eye)
-      for(const id of blockers(frame,anchor,eye,sun))required.add(id)
+      for(const id of maskAt(frame,anchor,eye,sun).blockers)required.add(id)
     }
     return Promise.all(Array.from(required,prepare))
   }
@@ -228,8 +224,13 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const sun=apparentSun(frame)
     const eye=frame.centers[nav.anchor].clone().add(nav.offset)
     const solar=sun.clone().sub(eye)
-    u.visibility.value=nav.anchor==='Sun'?1:1-solarMask(frame,nav.anchor,nav.offset).fraction
-    const masks=u.visibility.value<1?blockers(frame,nav.anchor,eye,solar):[]
+    const mask=maskAt(frame,nav.anchor,eye,solar)
+    const masks=mask.blockers
+    u.visibility.value=u.opaqueVisibility.value=1-mask.fraction
+    if(nav.site && bodies[nav.anchor].ring){
+      const inv=frame.rotation[nav.anchor].clone().transpose()
+      u.visibility.value*=ringLight(nav.anchor,nav.offset.clone().applyMatrix3(inv),solar.clone().applyMatrix3(inv)).transmission
+    }
     // Never render an unobscured photosphere while an occulting map is pending.
     for(const id of masks){
       if(textures[id])continue
@@ -245,7 +246,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
         .applyMatrix3(frame.rotation[nav.anchor])
     }
     const sorted = models.map(model=>{
-      const center=model.id==='Sun'?solar:nav.center(frame,model.id)
+      const center=model.id==='Sun'?solar.clone():
+        blockerCenter(frame,nav.anchor,model.id,eye).clone().sub(frame.centers[nav.anchor]).sub(nav.offset)
       if(nav.site && nav.anchor==='Earth' && settings.air && model.id!=='Earth'){
         const elevation=Math.asin(Math.max(-1,Math.min(1,up.dot(center)/center.length())))
         const bend=refraction(nav.site.height,elevation)
@@ -315,16 +317,27 @@ export async function createScene(canvas: HTMLCanvasElement) {
 
     function illuminate(uniforms:ReturnType<typeof lighting>,id:Target,transform:Matrix4){
       if(id==='Sun')return
-      const group=companionsOf(id), unit=bodies[id].radius
+      const unit=bodies[id].radius
+      const group=candidates(frame,id,frame.centers[id],sun.clone().sub(frame.centers[id]),unit)
+      // All potential blockers fit WebGL2 even if every other body aligns.
+      if(group.length>uniforms.occluders.value.length/4)throw Error('차폐 천체 버퍼 크기 초과')
       uniforms.sourcePos.value.copy(sun).sub(frame.centers[id]).applyMatrix4(transform).divideScalar(unit)
       uniforms.sourceSize.value=bodies.Sun.radius/unit
       uniforms.count.value=group.length
       for(const [i,other] of group.entries()){
-        uniforms.blockers.value[i].copy(frame.centers[other]).sub(frame.centers[id]).applyMatrix4(transform).divideScalar(unit)
-        uniforms.sizes.value[i]=bodies[other].radius/unit
+        blockerCenter(frame,id,other).clone().sub(frame.centers[id]).applyMatrix4(transform)
+          .divideScalar(unit).toArray(uniforms.occluders.value,i*4)
+        uniforms.occluders.value[4*i+3]=bodies[other].radius/unit
       }
+      const reflected=bounce(frame,id,sun)
+      if(reflected)uniforms.bouncePos.value.copy(reflected.position).applyMatrix4(transform)
+      if(id==='Saturn')uniforms.prime.value.set(1,0,0).applyMatrix3(frame.rotation[id]).applyMatrix4(transform)
       const power=flux(uniforms.sourcePos.value.length()*unit)/1361
       uniforms.irradiance.value=fixedExposure || bodies[id].shader<3 ? power : power**.055
+      // Lift faint reflected detail in the interactive view only. Fixed exposure
+      // preserves the physical ratio to sunlight for image comparisons.
+      const gain=fixedExposure?1:id==='Moon'?256:id==='Earth'?512:uniforms.irradiance.value/power
+      uniforms.bouncePower.value=(reflected?.power??0)*gain
     }
     const polarRatio=bodies[target].polar/bodies[target].radius
     const cameraLocal=center.clone().applyMatrix3(frame.rotation[target].clone().transpose())

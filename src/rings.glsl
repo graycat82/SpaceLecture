@@ -27,3 +27,20 @@ float ringTransmission(int id,vec3 p,vec3 light,vec3 axis){
   if(t<=0.)return 1.;
   return exp(-ringDepth(id,length(p+t*light))/abs(slope));
 }
+
+// Twelve equal patches of the same equivalent ring as in lighting.ts.
+// The basis follows the planet's prime meridian, not the camera.
+float ringBounce(vec3 p,vec3 n,vec3 sun,vec3 axis,vec3 prime){
+  float z=dot(p,axis),slope=dot(sun,axis);
+  if(z*slope<=0.)return 0.;
+  vec3 east=cross(axis,prime);
+  float sum=0.;
+  for(int i=0;i<12;i++){
+    float a=float(i)*.5235987756;
+    vec3 q=1.8*(cos(a)*prime+sin(a)*east);
+    if(length(q+sun*max(0.,-dot(q,sun)))<1.)continue;
+    vec3 d=q-p;
+    sum+=max(0.,dot(n,d))*abs(z)/pow(dot(d,d),2.);
+  }
+  return sum*.4*abs(slope)/6.;
+}

@@ -5,7 +5,7 @@ uniform bool coordinates, vivid, galaxy, figures, air, ecliptic;
 uniform float radiusSin, exposure;
 uniform vec3 center, light;
 uniform vec3 solarDirection, zenith;
-uniform float solarRadius, airBlend, visibility;
+uniform float solarRadius, airBlend, visibility, opaqueVisibility;
 uniform int body;
 const float PI = 3.14159265;
 void main(){
@@ -45,8 +45,8 @@ void main(){
     float corona = .68*exp(-d*23.)+.075*exp(-d*6.)+.005*exp(-d*2.);
     corona *= .95+.055*sin(angle*17.)+.04*cos(angle*49.);
     float streamers=pow(abs(sin(7.*angle+.22*sin(angle*21.))),6.);
-    corona+=(1.-visibility)*(.22+.11*streamers)*exp(-d*1.9);
-    color += mix(vec3(.84,.93,1.),vec3(1.,.42,.095),visibility)*corona;
+    corona+=(1.-opaqueVisibility)*(.22+.11*streamers)*exp(-d*1.9);
+    color += mix(vec3(.84,.93,1.),vec3(1.,.42,.095),opaqueVisibility)*corona;
   }
   if(body==0 && air && dot(ray,center)>0.){
     float day = smoothstep(-.24,.26,dot(normalize(radial),light)+dot(-center,light)*radiusSin);

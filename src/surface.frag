@@ -3,7 +3,7 @@ varying vec2 mapUV;
 varying vec3 normalEye;
 varying vec3 toEye;
 uniform sampler2D surface, nightMap, cloudsMap, oceanMap;
-uniform vec3 sunlight, localLight, planetAxis;
+uniform vec3 sunlight, localLight, planetAxis, prime;
 uniform float wind;
 
 uniform float exposure, drift;
@@ -47,7 +47,7 @@ void main(){
   }else if(body==1){
     // A lunar regolith approximation preserves the bright limb at full phase.
     color=base*(.003+irradiance*(1.-blocked)*(1.7*day/(day+facing+.06)+.65*day)
-      +lunarLight(n,blocked,day));
+      +lunarLight(blocked,day));
   }else if(body>=3){
     if(body==4 && clouds)base=texture2D(cloudsMap,mapUV+vec2(wind*(.25-1./243.),0.)).rgb;
     if(body==6){
@@ -60,8 +60,8 @@ void main(){
       if(mapUV.y<.37 && base.r<.002)base=vec3(.07,.085,.1)*(.6+.4*step(.5,fract((mapUV.x+mapUV.y)*90.)));
       else base*=vec3(1.35,1.02,.76);
     }
-    float trans=ringTransmission(body,offsetEye,sunlight,planetAxis);
-    color=base*(.012+1.68*pow(day,.73)*trans*(1.-.96*blocked));
+    float trans=ringTransmission(body,offsetEye,normalize(sourcePos-offsetEye),planetAxis);
+    color=base*(.012+1.68*pow(day,.73)*trans*(1.-blocked));
     if(body==606 && air){
       color=mix(color,vec3(.82,.43,.13)*(.013+day*1.4)*(1.-blocked),.9);
       color+=vec3(.26,.42,.53)*pow(1.-facing,5.)*smoothstep(-.18,.25,incidence);
@@ -75,6 +75,11 @@ void main(){
     float granule = texture2D(surface,mapUV*vec2(7.,5.)).r;
     float brightness = (.34+.66*facing)*(.44+.9*base.r+.18*granule);
     color = vec3(2.25, .69+.46*base.g, .14+.22*base.g) * brightness;
+  }
+  if(body!=2){
+    float indirect=reflectedLight(offsetEye,n);
+    if(body==7)indirect+=ringBounce(offsetEye,n,sunlight,planetAxis,prime)*irradiance;
+    color+=base*indirect;
   }
   color = 1. - exp(-color*exposure);
   // UV seam is at the boundary of the indexed mesh, not inside a triangle.

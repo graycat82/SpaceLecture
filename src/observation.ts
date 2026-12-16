@@ -6,6 +6,11 @@ import { surfacePoint, type Frame } from './navigation'
 import { localAxes, type Site } from './observer'
 import { END, START } from './time'
 
+import {maskAt} from './occultation'
+import {flux,reflectedFlux,ringLight} from './lighting'
+export {flux} from './lighting'
+export {overlap,eclipse} from './occultation'
+
 export type World = Exclude<Target,'Sun'>
 export const rad = Math.PI/180
 const companions=new Map<Target,Target[]>(catalog.map(id=>[id,parentOf(id)==='Sun'
@@ -13,26 +18,7 @@ const companions=new Map<Target,Target[]>(catalog.map(id=>[id,parentOf(id)==='Su
 export const companionsOf=(world:Target)=>companions.get(world)!
 export const hasCompanion=(world:World)=>companionsOf(world).length>0
 export const companion=(world:World)=>companionsOf(world)[0]
-export const flux = (km:number) => 1361*(KM_PER_AU/km)**2
 const clamp = (x:number) => Math.max(-1,Math.min(1,x))
-
-// Intersect two apparent discs on the tangent plane. Handle containment before
-// dividing by the separation, including a perfectly concentric annulus.
-export function overlap(s:number, r:number, d:number) {
-  if(d>=s+r) return {kind:'없음',fraction:0}
-  if(d<=Math.abs(s-r)) return r>=s ? {kind:'개기',fraction:1} : {kind:'금환',fraction:(r/s)**2}
-  const x=(d*d+s*s-r*r)/(2*d)
-  const area=s*s*Math.acos(clamp(x/s))+r*r*Math.acos(clamp((d-x)/r))-d*Math.sqrt(Math.max(0,s*s-x*x))
-  return {kind:'부분',fraction:Math.max(0,Math.min(1,area/(Math.PI*s*s)))}
-}
-
-export function eclipse(sun:Vector3, blocker:Vector3, radius:number) {
-  const solar=Math.asin(bodies.Sun.radius/sun.length())
-  const other=Math.asin(clamp(radius/blocker.length()))
-  const separation=sun.angleTo(blocker)
-  const result=blocker.length()<sun.length()?overlap(solar,other,separation):{kind:'없음',fraction:0}
-  return {...result,solar,other,separation}
-}
 
 // Apparent solar direction includes annual aberration. Keep geometric
 // ephemerides intact for orbital mechanics and energy normalization.
@@ -41,35 +27,39 @@ export function apparentSun(frame:Frame) {
   return new Vector3(p.x,p.y,p.z).multiplyScalar(KM_PER_AU).add(frame.centers.Earth)
 }
 
-// Use the strongest mask where several projected discs overlap.
 export function solarMask(frame:Frame,world:World,offset=new Vector3()){
   const eye=frame.centers[world].clone().add(offset)
-  const sun=apparentSun(frame).sub(eye)
-  if(hasCompanion(world)){
-    return companionsOf(world).map(id=>eclipse(sun,frame.centers[id].clone().sub(eye),bodies[id].radius))
-      .reduce((a,b)=>a.fraction>=b.fraction?a:b)
-  }
-  return {kind:'미지원',fraction:0,solar:Math.asin(bodies.Sun.radius/sun.length()),other:0,separation:Math.PI}
+  return maskAt(frame,world,eye,apparentSun(frame).sub(eye))
 }
 
 // Topocentric airless directions in a body-fixed east/north/up basis.
-export function observe(frame:Frame,world:World,site:Site,selected=companion(world)) {
+function directions(frame:Frame,world:World,site:Site,selected:Target) {
   const axes=localAxes(site.lat,site.lon)
   const origin=surfacePoint(world,site)
   const inv=frame.rotation[world].clone().transpose()
+  const source=apparentSun(frame)
   function horizontal(id:Target) {
-    const vector=(id==='Sun'?apparentSun(frame):frame.centers[id].clone()).sub(frame.centers[world]).applyMatrix3(inv).sub(origin)
+    const vector=(id==='Sun'?source.clone():frame.centers[id].clone()).sub(frame.centers[world]).applyMatrix3(inv).sub(origin)
     const altitude=Math.asin(clamp(vector.dot(axes.up)/vector.length()))
     const azimuth=(Math.atan2(vector.dot(axes.east),vector.dot(axes.north))+2*Math.PI)%(2*Math.PI)
     return {vector,altitude,azimuth,radius:Math.asin(bodies[id].radius/vector.length())}
   }
   const sun=horizontal('Sun')
   const other=hasCompanion(world)?horizontal(selected):sun
-  const mask=solarMask(frame,world,origin.applyMatrix3(frame.rotation[world]))
+  return {sun,other,source,origin,axes}
+}
+
+// Rise/set searches need directions only. Evaluate illumination for readings.
+export function observe(frame:Frame,world:World,site:Site,selected=companion(world)) {
+  const {sun,other,source,origin,axes}=directions(frame,world,site,selected)
+  const eye=origin.clone().applyMatrix3(frame.rotation[world]).add(frame.centers[world])
+  const mask=maskAt(frame,world,eye,source.clone().sub(eye))
+  const {transmission,radius:ringRadius}=ringLight(world,origin,sun.vector)
+  const reflected=reflectedFlux(frame,world,source,origin,axes.up)
   const normal=flux(sun.vector.length())
   const incidence=Math.PI/2-sun.altitude
-  const direct=normal*Math.max(0,Math.sin(sun.altitude))*(1-mask.fraction)
-  return {sun,other,mask,normal,incidence,direct}
+  const direct=normal*Math.max(0,Math.sin(sun.altitude))*(1-mask.fraction)*transmission
+  return {sun,other,mask,normal,incidence,direct,transmission,ringRadius,reflected}
 }
 
 // Standard 34 arcminutes at sea level, attenuated with altitude. The visual
@@ -143,7 +133,7 @@ export function findEvent(ms:number, direction:1|-1, world:World, site:Site, sec
   const start=ms+direction*1000
   if((end-start)*direction<=0) return {message:'자료 범위 밖'}
   const height=(t:number)=>{
-    const view=observe(snapshot(t),world,site,selected)
+    const view=directions(snapshot(t),world,site,selected)
     const target=secondary?view.other:view.sun
     return horizonMargin(world,site,target,criterion)
   }
@@ -169,7 +159,7 @@ export function findEvent(ms:number, direction:1|-1, world:World, site:Site, sec
 export function marsTransit(ms:number,site:Site,id:'Phobos'|'Deimos'){
   const stop=Math.min(END-1,ms+3*86400000)
   function margin(t:number){
-    const {sun,other}=observe(snapshot(t),'Mars',site,id)
+    const {sun,other}=directions(snapshot(t),'Mars',site,id)
     return Math.min(sun.altitude,sun.radius+other.radius-sun.vector.angleTo(other.vector))
   }
   let left=ms, a=margin(ms)

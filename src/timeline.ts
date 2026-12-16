@@ -1,3 +1,5 @@
+import { reflector } from './lighting'
+import { maskLabel } from './occultation'
 import { END, START, shift, SimulationClock, utcTime, wallTime, type Zone, type steps } from './time'
 import { localSun, solarHour, type Frame, type Navigation } from './navigation'
 import { bodies, spinSign, type SceneTarget } from './display'
@@ -163,19 +165,21 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       if(!get('timeline').hidden && key!==lastReading){
         lastReading=key
         const earth=nav.anchor==='Earth'
-        const {sun,other,mask,normal,incidence,direct}=observe(frame,nav.anchor,site,secondary)
+        const {sun,other,mask,normal,incidence,direct,transmission,reflected}=observe(frame,nav.anchor,site,secondary)
         const target=secondary?other:sun
         const rows=[
           ['중심 고도 · 방위각',angle(target.altitude)+' / '+angle(target.azimuth)],
           ['태양 입사각',angle(incidence)],
           ['광선에 수직 · 차폐 전',normal.toFixed(1)+' W/m²'],
-          ['수평면 직달광',direct.toFixed(1)+' W/m²'],
-          ['태양 가림',horizonMargin(nav.anchor,site,sun,'upper')<0?'지평선 아래':mask.kind==='미지원'?'위성 자료 미지원':mask.kind+' · '+(100*mask.fraction).toFixed(3)+'%'],
+          ['수평면 직달광',direct.toPrecision(4)+' W/m²'],
+          ['고리 투과율',bodies[nav.anchor].ring?(transmission*100).toFixed(2)+'%':'해당 없음'],
+          ['수평면 1차 반사광',reflector(nav.anchor)||nav.anchor==='Saturn'?reflected.toPrecision(3)+' W/m²':'추정 제외'],
+          ['태양 가림',horizonMargin(nav.anchor,site,sun,'upper')<0?'지평선 아래':maskLabel(mask)],
         ]
         readings.innerHTML=rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')
         get('basis').textContent=(horizon==='center'?'중심 · 수학적 지평선 기준':
           ({upper:'상단',disc:'중심',lower:'하단'}[horizon]+' · 타원체 지평선'+(earth?', 표준 굴절 반영':'')))+
-          '. 고도는 굴절 전, 방위각은 북쪽부터 동쪽으로 잽니다. 지형과 직달광의 대기 감쇠는 제외합니다.'
+          '. 고도는 굴절 전, 방위각은 북쪽부터 동쪽으로 잽니다. 지형·대기 감쇠 제외. 반사광은 지구·달, 목성의 위성, 토성 고리만 추정합니다.'
       }
       const n=Math.floor(solarHour(localSun(frame,nav.anchor),site.lon,spinSign(nav.anchor))*3600)
       local.textContent='현지 태양시 '+new Date(n*1000).toISOString().slice(11,19)

@@ -36,7 +36,8 @@ void main(){
   vec3 n=normalize(p*vec3(1.,middle,polar));
   vec2 uv=vec2(.5+atan(p.y,p.x)/(2.*PI),.5+asin(clamp(p.z,-1.,1.))/PI);
   float sun=dot(n,localLight);
-  float blocked=obscuration(p/vec3(1.,middle,polar));
+  vec3 point=p/vec3(1.,middle,polar);
+  float blocked=obscuration(point);
   vec3 base=textureLod(surface,uv,0.).rgb;
   if(body>=400)base=moonColor(body,uv,surface);
   float meters=distance*metersPerUnit;
@@ -73,12 +74,14 @@ void main(){
     color=mix(base*.28,upper,highlight)*(.035+1.45*max(0.,sun));
     float fog=1.-exp(-meters/940000.);
     color=mix(color,vec3(.52,.56,.65)*max(.012,sun),airBlend*fog);
-    color*=ringTransmission(body,p/vec3(1.,middle,polar),localLight,vec3(0.,0.,1.));
+    color*=ringTransmission(body,point,normalize(sourcePos-point),vec3(0.,0.,1.));
   }
   if(body==4 || body==606)color=mix(color,vec3(.62,.31,.066)*(.14+max(0.,sun)),airBlend*(1.-exp(-meters/175.)));
   if(body==10 && uv.y<.37 && base.r<.002)color=vec3(.07,.08,.095)*(.5+.5*step(.5,fract((uv.x+uv.y)*90.)));
   color*=irradiance*(1.-.98*blocked);
-  if(body==1)color+=base*lunarLight(n,blocked,max(0.,sun));
+  color+=base*reflectedLight(point,n);
+  if(body==7)color+=base*irradiance*ringBounce(point,n,localLight,vec3(0,0,1),vec3(1,0,0));
+  if(body==1)color+=base*lunarLight(blocked,max(0.,sun));
   gl_FragColor=vec4(1.-exp(-color*exposure),1.);
   #include <colorspace_fragment>
 }

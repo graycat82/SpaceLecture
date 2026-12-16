@@ -4,7 +4,8 @@ import { mkdir,writeFile } from 'node:fs/promises'
 import { cpus } from 'node:os'
 import assert from 'node:assert/strict'
 
-const dir=process.env.ORBIT_BENCH?'reports/phase10':'reports/phase9'
+const lighting=process.env.LIGHT_BENCH
+const dir=lighting?'reports/phase11/'+lighting:process.env.ORBIT_BENCH?'reports/phase10':'reports/phase9'
 await mkdir(dir,{recursive:true})
 const server=await preview({preview:{host:'127.0.0.1',port:0}})
 const full=!!process.env.BENCH
@@ -26,7 +27,7 @@ try{
   Object.assign(report,{browser:browser.version(),cpu:cpus()[0].model})
   console.log(report)
   const click=id=>page.click(id)
-  async function measure(name){
+  async function measure(name,seconds=60){
     await page.waitForTimeout(full?10000:800)
     await page.screenshot({path:dir+'/'+name+'.png'})
     const results=report.runs[name]=[]
@@ -50,7 +51,7 @@ try{
             long:data.filter(x=>x>50).length,gpu:document.querySelector('canvas').dataset.resources})
         }
         requestAnimationFrame(sample)
-      }),{duration:full?60000:1200,drag:name==='drag'})
+      }),{duration:full?seconds*1000:1200,drag:name==='drag'})
       results.push(stats)
       const file=process.env.ORBIT_BENCH?'orbit':full?'benchmark':'quick'
       await writeFile(dir+'/'+file+'.json',JSON.stringify(report,null,2))
@@ -64,43 +65,65 @@ try{
     await click('#open-lesson')
     await page.waitForSelector('#library',{state:'hidden'})
   }
-  if(!process.env.ORBIT_BENCH){
-    await measure('lowOrbit')
-    for(const id of ['mars','solar','saturn','jupiter']){
-      await lesson(id)
-      await measure(id)
+  async function compareLighting(){
+    // Capture every comparison at fixed exposure. Warm up each scene separately.
+    for(const id of ['lunar','earthshine','saturn','jupiter']){
+      if(process.env.LIGHT_SCENE && process.env.LIGHT_SCENE!==id)continue
+      if(id==='earthshine'){
+        await page.goto(server.resolvedUrls.local[0]+'?metrics&fixed&body=Moon&utc=2025-03-29T11:00:00.000')
+      }else{
+        await lesson(id)
+        await click('[data-panel=library]')
+        await click('#share')
+        const s=JSON.parse(decodeURIComponent((await page.inputValue('#link')).split('#scene=')[1]))
+        s.fixed=true
+        await page.goto(server.resolvedUrls.local[0]+'?metrics&scene='+id+'#scene='+encodeURIComponent(JSON.stringify(s)))
+      }
+      await page.waitForSelector('canvas[data-resources]')
+      await measure(id,id==='jupiter'?60:Number(process.env.COMPARE_SECONDS||60))
     }
   }
-  await lesson('spring')
-  await page.keyboard.press('o')
-  if(!process.env.ORBIT_BENCH)await measure('orbit')
-  await click('[data-panel=timeline]')
-  await page.focus('#scrub')
-  await measure('drag')
-  await page.keyboard.press('Escape')
-  if(process.env.ORBIT_BENCH){
-    // View the entire orbit from the north at 500 million km.
-    await click('[data-panel=library]')
-    await click('#share')
-    const s=JSON.parse(decodeURIComponent((await page.inputValue('#link')).split('#scene=')[1]))
-    Object.assign(s.pose,{anchor:'Sun',offset:[0,0,500000000],rotation:[0,0,0,1]})
-    Object.assign(s.display,{orbit:true,axis:false,equator:false})
-    await page.goto(server.resolvedUrls.local[0]+'?metrics&view=orbit#scene='+encodeURIComponent(JSON.stringify(s)))
-    await page.waitForSelector('canvas[data-resources]')
-    await measure('wideOrbit')
-  }else{
-    await lesson('summer')
-    await measure('off')
-    await click('[data-panel=settings]')
-    await click('#toggle-galaxy')
-    await page.waitForSelector('canvas[data-galaxy="4k"]')
+  async function standard(){
+    if(!process.env.ORBIT_BENCH){
+      await measure('lowOrbit')
+      for(const id of ['mars','solar','saturn','jupiter']){
+        await lesson(id)
+        await measure(id)
+      }
+    }
+    await lesson('spring')
+    await page.keyboard.press('o')
+    if(!process.env.ORBIT_BENCH)await measure('orbit')
+    await click('[data-panel=timeline]')
+    await page.focus('#scrub')
+    await measure('drag')
     await page.keyboard.press('Escape')
-    await measure('galaxy')
-    await click('[data-panel=settings]')
-    await page.selectOption('#quality','low')
-    await page.keyboard.press('Escape')
-    await measure('low')
+    if(process.env.ORBIT_BENCH){
+      // View the entire orbit from the north at 500 million km.
+      await click('[data-panel=library]')
+      await click('#share')
+      const s=JSON.parse(decodeURIComponent((await page.inputValue('#link')).split('#scene=')[1]))
+      Object.assign(s.pose,{anchor:'Sun',offset:[0,0,500000000],rotation:[0,0,0,1]})
+      Object.assign(s.display,{orbit:true,axis:false,equator:false})
+      await page.goto(server.resolvedUrls.local[0]+'?metrics&view=orbit#scene='+encodeURIComponent(JSON.stringify(s)))
+      await page.waitForSelector('canvas[data-resources]')
+      await measure('wideOrbit')
+    }else{
+      await lesson('summer')
+      await measure('off')
+      await click('[data-panel=settings]')
+      await click('#toggle-galaxy')
+      await page.waitForSelector('canvas[data-galaxy="4k"]')
+      await page.keyboard.press('Escape')
+      await measure('galaxy')
+      await click('[data-panel=settings]')
+      await page.selectOption('#quality','low')
+      await page.keyboard.press('Escape')
+      await measure('low')
+    }
   }
+  if(lighting)await compareLighting()
+  else await standard()
   console.log('PASS')
 }finally{
   await browser?.close()

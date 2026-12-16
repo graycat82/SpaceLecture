@@ -4,7 +4,8 @@ import { angularSize,createCatalog,diameter } from './catalog'
 import { bodies, keys, options, persist, settings, type SceneTarget as Target } from './display'
 import { createScene } from './scene'
 import { utcTime } from './time'
-import { hasCompanion, observe, refraction, flux, apparentSun, solarMask } from './observation'
+import { maskLabel } from './occultation'
+import { observe, refraction, flux, apparentSun, solarMask } from './observation'
 import { timeline } from './timeline'
 import { Navigation, targets, approachRange, floorHeight } from './navigation'
 import './app.css'
@@ -459,9 +460,7 @@ async function start() {
       if(id!=='Sun'){
         const solar=apparentSun(frame).sub(frame.centers[id])
         rows.push(['중심 기준 일사량',flux(solar.length()).toFixed(2)+' W/m²'])
-        if(hasCompanion(id)){
-          rows.push(['중심 기준 태양 가림',solarMask(frame,id).kind])
-        }
+        rows.push(['중심 기준 태양 가림',maskLabel(solarMask(frame,id))])
       }
       el('#info dl').innerHTML=rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')
       el('#site h3').textContent=body.giant?'구름층 관측 지점':'착륙 지점'
