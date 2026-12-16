@@ -47,6 +47,9 @@ h1 { font-size:clamp(34px,3.5vw,62px); line-height:1.2; font-weight:550; letter-
 option { background:#101b29 }
 #hint,#loading { top:var(--edge); padding:10px 16px; font-size:13px }
 #hint:empty { display:none }
+#quality { padding:6px; border:var(--line); background:#111f30; border-radius:8px; margin:0 0 10px 8px }
+#recovery { position:fixed; inset:50% auto auto 50%; transform:translate(-50%,-50%); z-index:5; background:#091421f5; border:var(--line); border-radius:16px; padding:24px; width:min(86vw,390px); text-align:center; line-height:1.7 }
+#retry { margin:15px auto 0; color:#a4e0ff }
 #pin { position:fixed; width:13px; height:13px; border:2px solid #fff; background:#ecac46;
   border-radius:50%; box-shadow:0 0 0 4px #131c3080; transform:translate(-50%,-50%); z-index:-1 }
 .minimal header,.minimal #numbers,.minimal #selection button,.minimal #clock :is(button,select) { display:none }

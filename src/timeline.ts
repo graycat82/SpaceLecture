@@ -80,10 +80,15 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   slider.oninput=()=>seek(shift(base,zone,unit.value as keyof typeof steps,+slider.value))
   slider.onchange=()=>{slider.value='0'; base=current()}
   slider.onfocus=()=>{base=current()}
-  document.addEventListener('visibilitychange',()=>{
-    if(document.hidden) {resume=!paused;playback(true)}
-    else if(resume){playback(false);notify('백그라운드 동안 시계를 정지했습니다.')}
-  })
+  // Context loss and a background tab may overlap. Resume only after both clear.
+  let suspended=false
+  function suspend(lost:boolean){
+    const blocked=lost||document.hidden
+    if(blocked===suspended)return
+    suspended=blocked
+    if(blocked){resume=!paused;playback(true)}
+    else if(resume){playback(false);notify('중단된 동안 시계를 정지했습니다.')}
+  }
   let lastWorld:SceneTarget|undefined
   const watched=()=>watch.selectedOptions[0]?.dataset.id as SceneTarget|undefined
   const watch=get<HTMLSelectElement>('watch')
@@ -94,6 +99,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   playback(stopped)
   return {
     toggle,
+    suspend,
     watched,
     state:()=>({zone,rate:direction*speed(),watch:watched()??'Sun' as SceneTarget,
       upper:criterion.value==='upper',solar:get<HTMLInputElement>('showSolar').checked}),

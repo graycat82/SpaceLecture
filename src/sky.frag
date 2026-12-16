@@ -19,6 +19,9 @@ void main(){
   dy.x-=round(dy.x);
   if(galaxy){
     vec3 field=textureGrad(sky,uv,dx,dy).rgb;
+    // The 8K SVS plate has about 1/4 the linear intensity per texel of the
+    // 4K plate. Match the display exposure across the two source resolutions.
+    if(textureSize(sky,0).x==8192)field*=4.;
     float glare=1.-.98*smoothstep(.87,1.,dot(ray,solarDirection));
     if(vivid)field=max(vec3(0.),mix(vec3(dot(field,vec3(.21,.72,.07))),field,1.65));
     color+=field*skyGain*glare*(vivid?.42:.135);

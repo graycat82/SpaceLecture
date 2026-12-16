@@ -1,10 +1,14 @@
 import { chromium } from 'playwright'
-import { preview } from 'vite'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { build, preview } from 'vite'
+import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { cpus, totalmem, release, platform } from 'node:os'
 import assert from 'node:assert/strict'
 
-const server = await preview({ preview: { host: '127.0.0.1', port: 0 } })
+// The precision diagnostic is deliberately absent from the published site.
+const outDir='reports/precision'
+await build({build:{outDir,rolldownOptions:{input:'precision.html'}}})
+await copyFile('site.json',outDir+'/site.json')
+const server = await preview({ build:{outDir},preview: { host: '127.0.0.1', port: 0 } })
 let browser
 try {
   const dir = 'reports'

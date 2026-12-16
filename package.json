@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run --pool=threads --disableConsoleIntercept",
+    "test": "vitest run --dir tests --pool=threads --disableConsoleIntercept",
     "preview": "vite preview",
     "verify:browser": "node scripts/browser.mjs",
     "verify:satellites": "node scripts/satellites.mjs",
@@ -14,6 +14,10 @@
     "verify:sky-directions": "node scripts/sky-directions.mjs",
     "verify:scene": "node scripts/scene.mjs",
     "verify:lessons": "node scripts/lessons.mjs",
+    "verify:release": "node scripts/release.mjs",
+    "verify:recovery": "node scripts/recovery.mjs",
+    "verify:endurance": "node scripts/endurance.mjs",
+    "verify:performance": "node scripts/performance.mjs",
     "verify:planets": "node scripts/planets.mjs",
     "verify:observation": "node scripts/observation.mjs",
     "verify:navigation": "node scripts/navigation.mjs"

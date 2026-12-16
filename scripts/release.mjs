@@ -1,0 +1,121 @@
+import { preview } from 'vite'
+import { chromium,firefox } from 'playwright'
+import assert from 'node:assert/strict'
+import { mkdir,readFile,readdir,stat,writeFile } from 'node:fs/promises'
+
+// Check the actual directory entries, even on case-insensitive filesystems.
+async function verifyDist(){
+  const files=new Set()
+  let bytes=0
+  for(const path of await readdir('dist',{recursive:true})){
+    const info=await stat('dist/'+path)
+    if(!info.isFile())continue
+    const name=path.replaceAll('\\','/')
+    assert.match(name,/^(?:(index|credits)\.html|(?:version|stars)\.json|(?:licenses|astronomy-engine-LICENSE|d3-celestial-LICENSE)\.txt|assets\/[\w-]+\.(?:js|css)|maps\/(?:[24]k_[\w]+|PIA\d+|constellation_figures|milkyway-[48]k)\.(?:jpg|webp|tif)|orbits\/\d+\.bin)$/)
+    assert.ok(info.size>0&&info.size<10000000,name)
+    bytes+=info.size
+    files.add(name)
+  }
+  assert.ok(bytes<500000000)
+  const required=['version.json','stars.json','index.html','credits.html',
+    'licenses.txt','d3-celestial-LICENSE.txt','astronomy-engine-LICENSE.txt']
+  for(let i=0;i<72;i++)required.push('orbits/'+i+'.bin')
+  for(const file of await readdir('public/maps'))required.push('maps/'+file)
+  for(const name of required)assert.ok(files.has(name),name)
+  const html=await readFile('dist/index.html','utf8')
+  for(const [,asset] of html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)){
+    assert.ok(asset.startsWith('/SpaceLecture/')&&files.has(asset.slice('/SpaceLecture/'.length)),asset)
+  }
+  console.log('dist',files.size,bytes)
+}
+const remote=process.env.PAGES_URL
+if(!remote)await verifyDist()
+const server=remote?null:await preview({preview:{host:'127.0.0.1',port:0}})
+const base=remote||server.resolvedUrls.local[0]
+const channel=process.env.BROWSER||(process.env.CI?'chromium':'chrome')
+const dir='reports/phase9/'+(remote?'pages':'local')+'-'+channel
+let browser
+try{
+  await mkdir(dir,{recursive:true})
+  browser=channel==='firefox'?await firefox.launch():await chromium.launch(channel==='chromium'
+    ?{args:['--enable-unsafe-swiftshader']}:{channel})
+  const errors=[],paths=new Set()
+  const report={base,channel,version:browser.version(),errors}
+  async function open(url){
+    const page=await browser.newPage({viewport:{width:1120,height:720}})
+    page.setDefaultTimeout(60000)
+    page.on('pageerror',e=>errors.push(e.message))
+    page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
+    page.on('response',r=>{
+      const path=new URL(r.url()).pathname
+      paths.add(path)
+      if(r.status()>=400)errors.push(r.status()+' '+path)
+    })
+    page.on('requestfailed',r=>{
+      if(!/ABORT|cancel/i.test(r.failure()?.errorText||''))errors.push(r.url())
+    })
+    await page.goto(url)
+    await page.waitForSelector('canvas[data-mode]:not([aria-busy])')
+    return page
+  }
+  const page=await open(base)
+  report.initial=await page.evaluate(()=>({ms:performance.now(),bytes:performance.getEntriesByType('resource')
+    .reduce((n,r)=>n+r.transferSize,0),revision:document.querySelector('#recovery').hidden}))
+  console.log('initial',report.initial)
+  assert.ok(report.initial.bytes<25000000&&report.initial.revision)
+  const revision=await page.evaluate(async()=> (await (await fetch('version.json',{cache:'no-store'})).json()).revision)
+  if(process.env.GITHUB_SHA)assert.equal(revision,process.env.GITHUB_SHA)
+  report.revision=revision
+  await page.reload()
+  await page.waitForSelector('canvas[data-mode=space]')
+  await page.click('[data-panel=library]')
+  await page.selectOption('#lesson','solar')
+  await page.click('#open-lesson')
+  await page.waitForSelector('canvas[data-mode=surface]')
+  await page.click('[data-panel=library]')
+  await page.click('#share')
+  const link=await page.inputValue('#link')
+  assert.ok(link.startsWith(base+'#scene='))
+  const shared=await open(link)
+  assert.equal(await shared.inputValue('#instant'),'2024-04-08T18:40:01')
+  assert.equal(await shared.getAttribute('#play','aria-label'),'재생')
+  assert.ok(await shared.isChecked('#scope'))
+  await shared.screenshot({path:dir+'/shared.png'})
+  await shared.close()
+  await page.click('[data-panel=settings]')
+  await page.check('#toggle-galaxy')
+  await page.waitForSelector('canvas[data-galaxy="4k"]')
+  await page.check('#toggle-ultra')
+  await page.waitForSelector('canvas[data-galaxy="8k"]')
+  await page.uncheck('#toggle-galaxy')
+  await page.waitForSelector('canvas[data-galaxy=off]')
+  await page.keyboard.press('Escape')
+  // Force non-adjacent orbit segments, including both ends of the supported interval.
+  for(const time of ['1900-01-02T00:00:00','2100-12-30T00:00:00']){
+    await page.fill('#instant',time)
+    await page.locator('#instant').blur()
+    const index=time.startsWith('1900')?0:71
+    await page.waitForFunction(i=>performance.getEntriesByType('resource').some(r=>r.name.endsWith('/orbits/'+i+'.bin')),index)
+    await page.waitForSelector('canvas[data-mode=surface]:not([aria-busy])')
+    assert.equal((await page.inputValue('#instant')).slice(0,16),time.slice(0,16))
+    assert.ok(await page.isHidden('#recovery'))
+  }
+  await page.click('[data-panel=library]')
+  await page.selectOption('#lesson','saturn')
+  await page.click('#open-lesson')
+  await page.waitForSelector('canvas[data-target=Saturn][data-mode=space]')
+  await page.screenshot({path:dir+'/saturn.png'})
+  for(const file of ['credits.html','licenses.txt','astronomy-engine-LICENSE.txt','d3-celestial-LICENSE.txt']){
+    const res=await page.request.get(base+file)
+    assert.ok(res.ok(),file)
+  }
+  const blocks=[...paths].filter(p=>p.endsWith('.bin'))
+  assert.ok(blocks.length>=3)
+  report.paths=[...paths]
+  await writeFile(dir+'/report.json',JSON.stringify(report,null,2))
+  assert.deepEqual(errors,[])
+  console.log('PASS',base,revision,channel,blocks)
+}finally{
+  await browser?.close()
+  await server?.close()
+}

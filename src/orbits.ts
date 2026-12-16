@@ -33,7 +33,7 @@ export class OrbitStore {
     if(this.block?.index===index)return
     if(this.failed?.index===index && performance.now()<this.failed.retryAt)return this.failed.result
     const controller=new AbortController()
-    const result=fetch(import.meta.env.BASE_URL+'orbits/'+index+'.bin',{signal:controller.signal})
+    const result=fetch(import.meta.env.BASE_URL+'orbits/'+index+'.bin',{signal:controller.signal,cache:'no-cache'})
       .then(async response=>{
         if(!response.ok)throw Error('위성 궤도 자료 로드 실패')
         const bytes=await response.arrayBuffer()

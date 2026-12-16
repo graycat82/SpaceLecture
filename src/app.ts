@@ -26,6 +26,22 @@ const el = <T extends HTMLElement = HTMLElement>(selector: string) => document.q
 const canvas = el<HTMLCanvasElement>('canvas')
 const ui = el('main')
 const loading = el('#loading')
+const recovery=el('#recovery')
+function recover(message:string){
+  loading.hidden=true
+  el('#recovery span').textContent=message
+  recovery.hidden=false
+}
+
+// Revalidate on entry and on return to a long-lived tab. Never loop on reload.
+async function compatible(){
+  if(!import.meta.env.PROD)return true
+  const response=await fetch(import.meta.env.BASE_URL+'version.json',{cache:'no-store'})
+  if(!response.ok)throw Error('버전 정보를 받지 못했습니다.')
+  if((await response.json()).revision===import.meta.env.VITE_REVISION)return true
+  recover('새 버전이 배포되었습니다. 최신 자료로 다시 열어 주세요.')
+  return false
+}
 const values = settings()
 let timer = 0
 function notify(message: string) {
@@ -49,6 +65,11 @@ function toggleMode(hide: boolean) {
 }
 
 async function start() {
+  if(!canvas.getContext('webgl2',{antialias:true})){
+    recover('WebGL 2를 사용할 수 없습니다. 브라우저의 하드웨어 가속과 그래픽 드라이버를 확인하세요.')
+    return
+  }
+  if(!await compatible())return
   let learning=false
   const params = new URLSearchParams(location.search)
   const shared=decode(location.hash)
@@ -60,6 +81,13 @@ async function start() {
   let fixed=!!shared?.fixed||params.has('fixed')
   const [scene]=await Promise.all([createScene(canvas),orbits.prepare(initial)])
   let frame = snapshot(initial)
+  const quality=el<HTMLSelectElement>('#quality')
+  try{scene.quality.set(localStorage.getItem('spacelecture.quality')??'auto')}catch{/* private mode */}
+  quality.value=scene.quality.mode
+  quality.onchange=()=>{
+    scene.quality.set(quality.value)
+    try{localStorage.setItem('spacelecture.quality',quality.value)}catch{/* session only */}
+  }
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-icon]')) {
     const path = icons[button.dataset.icon as keyof typeof icons]
     button.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>')
@@ -109,6 +137,23 @@ async function start() {
   }
 
   const time=timeline(initial,params.has('utc'),notify)
+  let lost=false
+  document.addEventListener('visibilitychange',()=>{
+    time.suspend(lost)
+    if(!document.hidden)void compatible().catch(()=>notify('연결을 확인하세요. 버전 확인에 실패했습니다.'))
+  })
+  canvas.addEventListener('webglcontextlost',event=>{
+    event.preventDefault()
+    lost=true
+    time.suspend(true)
+    recover('그래픽 연결이 끊겨 관측을 정지했습니다. 복구를 기다리거나 다시 불러오세요.')
+  })
+  canvas.addEventListener('webglcontextrestored',()=>{
+    lost=false
+    time.suspend(false)
+    recovery.hidden=true
+    notify('그래픽 연결을 복원했습니다.')
+  })
   const requested=params.get('body')
   const initialTarget=targets.find(id=>id===requested)??'Earth'
   const angle=params.has('angle')&&Number.isFinite(Number(params.get('angle')))?Number(params.get('angle')):undefined
@@ -349,7 +394,7 @@ async function start() {
     else notify('잘못된 장면 또는 지원하지 않는 버전입니다.')
   })
   function draw(now:number){
-    if(opening){requestAnimationFrame(draw);return}
+    if(opening||lost){requestAnimationFrame(draw);return}
     const dt=Math.max(0,Math.min(.08,(now-last)/1000))
     last=now
     const ms=time.at(now)
@@ -428,6 +473,6 @@ async function start() {
   requestAnimationFrame(draw)
 }
 start().catch(error=>{
-  loading.textContent='관측 화면을 열 수 없습니다. WebGL2 지원과 자료 연결을 확인하세요.'
-  console.error(error)
+  recover('관측 자료를 받지 못했습니다. 인터넷 연결을 확인한 후 다시 시도하세요.')
+  console.warn(error)
 })

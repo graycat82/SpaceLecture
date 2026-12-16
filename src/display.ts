@@ -7,8 +7,8 @@ function body(shader:number,name:string,radius:number,period:number,file:string,
   return {shader,name,radius,period,file,description,polar,giant,ring,middle}
 }
 const primary = {
-  Earth:body(0,'지구',6378.1366,365.256,'8k_earth_daymap.jpg','구름과 대기는 시각적 근사입니다.',6378.1366*.996647180302104),
-  Moon:body(1,'달',1737.4,27.322,'8k_moon.jpg','위상은 현재 관측 방향의 조명 비율입니다.'),
+  Earth:body(0,'지구',6378.1366,365.256,'4k_earth_daymap.webp','구름과 대기는 시각적 근사입니다.',6378.1366*.996647180302104),
+  Moon:body(1,'달',1737.4,27.322,'4k_moon.webp','위상은 현재 관측 방향의 조명 비율입니다.'),
   Sun:body(2,'태양',695700,0,'2k_sun.jpg','광구 무늬와 코로나는 근사 표현입니다. 외부 관측만 가능합니다.'),
   Mercury:body(3,'수성',2439.7,87.969,'2k_mercury.jpg','두 번 공전하는 동안 세 번 자전합니다. 근일점 부근에서 태양이 잠시 역행합니다.'),
   Venus:body(4,'금성',6051.8,224.701,'2k_venus_surface.jpg','역행 자전합니다. 구름은 약 4일 주기로 모사하며 구름을 끄면 레이더 지도가 보입니다.'),

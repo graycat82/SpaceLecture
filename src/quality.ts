@@ -1,0 +1,41 @@
+// Only rendering cost is adaptive. Physics, the clock and the projection stay fixed.
+export const modes=['auto','low','normal','high'] as const
+type Quality=typeof modes[number]
+const scales=[.6,.75,1,1.25,1.5]
+export class Resolution {
+  mode:Quality='auto'
+  private level=4
+  private elapsed=0
+  private frames=0
+  private fast=0
+  set(value:string){
+    if(!modes.includes(value as Quality))return
+    this.mode=value as Quality
+    this.level=4
+    this.fast=this.frames=this.elapsed=0
+  }
+  sample(seconds:number,dpr:number){
+    if(this.mode==='low')return .6
+    if(this.mode==='normal')return 1
+    const cap=Math.min(dpr,1.5)
+    if(this.mode==='high')return cap
+    // Hysteresis over whole windows avoids reacting to an isolated map decode.
+    if(seconds>0){
+      this.elapsed+=seconds
+      this.frames++
+      if(this.elapsed>=2){
+        const fps=this.frames/this.elapsed
+        this.fast=fps>56?this.fast+1:0
+        if(fps<42){
+          while(this.level>0&&scales[this.level-1]>=cap)this.level--
+          this.level=Math.max(0,this.level-1)
+        }else if(this.fast>=5){
+          this.level=Math.min(4,this.level+1)
+          this.fast=0
+        }
+        this.frames=this.elapsed=0
+      }
+    }
+    return Math.min(cap,scales[this.level])
+  }
+}

@@ -9,6 +9,23 @@
 <body>
   <canvas tabindex="0" aria-label="천체 관측 · 드래그로 회전, 휠로 확대"></canvas>
   <div id="loading" role="status">천체 지도 불러오는 중…</div>
+  <div id="recovery" role="alert" hidden>
+    <span></span><button id="retry">다시 불러오기</button>
+  </div>
+  <script>
+    // The module itself may have expired between two Pages deployments.
+    document.getElementById('retry').onclick=()=>{
+      const url=new URL(location.href)
+      url.searchParams.set('refresh',Date.now())
+      location.replace(url)
+    }
+    window.addEventListener('error',event=>{
+      if(event.target?.tagName!=='SCRIPT')return
+      document.getElementById('loading').hidden=true
+      document.querySelector('#recovery span').textContent='앱을 받지 못했습니다. 연결 또는 새 버전을 확인하세요.'
+      document.getElementById('recovery').hidden=false
+    },true)
+  </script>
   <main hidden>
     <header>
       <div class="brand"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="11"/><ellipse cx="18" cy="18" rx="19" ry="5" transform="rotate(-36 18 18)"/></svg>SpaceLecture</div>
@@ -47,7 +64,12 @@
       <div id="results"></div>
     </section>
     <section id="settings" hidden>
-      <h2>표시 설정</h2><div id="switches"></div>
+      <h2>표시 설정</h2>
+      <label>렌더링 해상도 <select id="quality">
+        <option value="auto">자동</option><option value="low">낮음 · 60%</option>
+        <option value="normal">보통 · 100%</option><option value="high">높음 · 최대 150%</option>
+      </select></label>
+      <div id="switches"></div>
       <p id="sky-note"></p>
       <p id="effect-note" hidden>실측과 무관한 연출입니다. 실제 비율로 천체에 접근하면 태양 홍염, 지구 밤의 극광, 이오 화산과 엔셀라두스 분출을 볼 수 있습니다.</p>
       <label><input type="checkbox" id="showSolar" checked>현지 태양시</label>

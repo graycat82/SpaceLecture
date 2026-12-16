@@ -5,6 +5,7 @@ import {
   WebGLRenderer,
 } from 'three'
 import { phenomena } from './phenomena'
+import { Resolution } from './quality'
 import { createStars, constellationLayer, galaxyLayer, coordinateText, skyGain } from './celestial'
 import { decode } from 'tiff'
 import { AstroTime } from 'astronomy-engine'
@@ -28,7 +29,7 @@ const root = import.meta.env.BASE_URL + 'maps/'
 // Decode to a bounded GPU size. Masks contain scalar data rather than sRGB colour.
 async function load(file: string, mask = false, signal?:AbortSignal) {
   let texture: Texture
-  const response = await fetch(root + file,{signal})
+  const response = await fetch(root + file,{signal,cache:'no-cache'})
   if (!response.ok) throw new Error(file)
   if (file.endsWith('.tif')) {
     // Deflate + horizontal prediction in the RGB ocean mask. Keep one channel.
@@ -78,7 +79,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
   const camera = new PerspectiveCamera(38, 1, .01, 60000)
   camera.up.copy(pole)
   const [day, night, cloudsMap, ocean, stars] = await Promise.all([
-    load(bodies.Earth.file), load('2k_earth_nightmap.jpg'), load('8k_earth_clouds.jpg', true),
+    load(bodies.Earth.file), load('2k_earth_nightmap.jpg'), load('4k_earth_clouds.webp', true),
     load('2k_earth_specular_map.tif', true), createStars(),
   ])
   const textures: Partial<Record<Target,Texture>> = {Earth:day}
@@ -165,9 +166,18 @@ export async function createScene(canvas: HTMLCanvasElement) {
   let orbitBody: Target | undefined
 
   const pending = new Map<Target,Promise<void>>()
-  const failed=new Set<Target>()
+  const quality=new Resolution()
+  const small=new SphereGeometry(1,32,20)
+  const medium=new SphereGeometry(1,80,48)
+  const unused=new Map<Target,number>()
+  function release(texture:Texture){
+    texture.dispose()
+    if(texture.image instanceof ImageBitmap)texture.image.close()
+  }
+  const retryAt=new Map<Target,number>()
   let venusClouds:Texture|undefined
   function prepare(id: Target) {
+    unused.delete(id)
     if(!bodies[id].file){textures[id]=day;return}
     if (!textures[id] && !pending.has(id)) {
       pending.set(id,Promise.all([load(bodies[id].file),id==='Venus'?load('2k_venus_atmosphere.jpg'):undefined])
@@ -188,7 +198,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
   const displayScale=(id:Target)=>scales.get(id)??1
   function draw(frame: Frame, nav: Navigation, settings: Settings, guides: boolean, dt: number, fixedExposure=false, telescope=false, learning=false, outputRatio?:number) {
     const w=canvas.clientWidth, h=canvas.clientHeight
-    const ratio=outputRatio??Math.min(devicePixelRatio,1.5)
+    const ratio=Math.min(outputRatio??quality.sample(dt,devicePixelRatio),limit/w,limit/h)
     if (canvas.width!==Math.floor(w*ratio) || canvas.height!==Math.floor(h*ratio)) {
       renderer.setDrawingBufferSize(w,h,ratio)
       camera.aspect=w/h
@@ -278,7 +288,10 @@ export async function createScene(canvas: HTMLCanvasElement) {
     for (const key of ['equator','grid','ecliptic','figures'] as const) u[key].value=guides && settings[key]
     if (u.figures.value && !figures) {
       figures=load('constellation_figures.jpg',true)
-      figures.then(texture=>{u.patterns.value=texture}).catch(()=>canvas.dispatchEvent(new Event('maperror')))
+      figures.then(texture=>{u.patterns.value=texture}).catch(()=>{
+        canvas.dispatchEvent(new Event('maperror'))
+        window.setTimeout(()=>{figures=undefined},10000)
+      })
     }
 
     function illuminate(uniforms:ReturnType<typeof lighting>,id:Target,transform:Matrix4){
@@ -333,10 +346,31 @@ export async function createScene(canvas: HTMLCanvasElement) {
           p.angleTo(item.center)<Math.asin(Math.min(1,1/item.range))+labelMargin)){
         labels.push({id,x:(1+screen.x)*w/2,y:(1-screen.y)*h/2,scale})
       }
+      // Keep nearby discs and the active flight even if their centres are offscreen.
+      const pixels=h*ratio*scale/(Math.tan(fov*Math.PI/360)*r)
+      mesh.geometry=pixels<36?small:pixels<230?medium:globe.geometry
+      const needed=id===nav.selected||id===nav.anchor||id===target||r<8||
+        (visible&&size*h>1)||!!(nav.site&&u.visibility.value<1&&(id==='Sun'||id==='Moon'))
+      const resident=textures[id]
+      if(needed)unused.delete(id)
+      else if(resident&&resident!==day){
+        const age=(unused.get(id)??0)+dt
+        unused.set(id,age)
+        if(age>12){
+          release(resident)
+          delete textures[id]
+          unused.delete(id)
+          if(id==='Venus'&&venusClouds){
+            release(venusClouds)
+            venusClouds=undefined
+            uniforms.cloudsMap.value=cloudsMap
+          }
+        }
+      }
       // Offscreen targets load on demand, or earlier when selected for approach.
-      if (!textures[id] && !pending.has(id) && !failed.has(id)) {
-        if((nav.site && u.visibility.value<1 && (id==='Sun'||id==='Moon')) || (visible && size*h>1))
-          prepare(id)?.catch(()=>{failed.add(id); canvas.dispatchEvent(new Event('maperror'))})
+      if (!textures[id] && !pending.has(id) && performance.now()>=(retryAt.get(id)??0)) {
+        if(needed)
+          prepare(id)?.catch(()=>{retryAt.set(id,performance.now()+10000); canvas.dispatchEvent(new Event('maperror'))})
       }
       mesh.visible=!(terrain.visible && id===target) && !!textures[id]
       mesh.renderOrder=index*2
@@ -396,11 +430,16 @@ export async function createScene(canvas: HTMLCanvasElement) {
       if(relative.dot(p)<0) marker=relative.setLength(4).project(camera)
     }
     renderer.render(scene,camera)
+    if(import.meta.env.PROD && diagnostics){
+      const {memory,render}=renderer.info
+      canvas.dataset.resources=[memory.textures,memory.geometries,render.triangles,render.calls,ratio].join(',')
+    }
     const localEye=selected.center.clone().negate().applyMatrix3(frame.rotation[nav.selected].clone().transpose())
     return {phase,labels,scale:displayScale(nav.selected),height:coordinates(nav.selected,localEye).height,marker}
   }
   const gl=renderer.getContext()
   const limit=Math.min(renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
     ...gl.getParameter(gl.MAX_VIEWPORT_DIMS))
-  return { prepare, ray, draw, displayScale, limit }
+  const diagnostics=new URLSearchParams(location.search).has('metrics')
+  return { prepare, ray, draw, displayScale, limit, quality }
 }

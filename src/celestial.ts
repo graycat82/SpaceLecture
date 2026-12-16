@@ -44,7 +44,7 @@ export function skyGain(sunElevationSin:number,visibility:number,haze:number,moo
 // Use the same model-view rotation as the background. No orbital translation
 // or separate sidereal rotation is added to the camera's local horizon.
 export async function createStars(){
-  const response=await fetch(import.meta.env.BASE_URL+'stars.json')
+  const response=await fetch(import.meta.env.BASE_URL+'stars.json',{cache:'no-cache'})
   if(!response.ok)throw Error('항성 목록 로드 실패')
   const catalog:Star[]=await response.json()
   const positions:number[]=[],colors:number[]=[],levels:number[]=[]
@@ -138,6 +138,7 @@ export function constellationLayer(scene:Scene){
 export function galaxyLayer(canvas:HTMLCanvasElement,limit:number,
   load:(file:string,mask:boolean,signal:AbortSignal)=>Promise<Texture>,uniform:{value:Texture|null}){
   let request:AbortController|undefined, current:string|undefined
+  let resident=''
   function release(texture:Texture|null){
     if(!texture)return
     texture.dispose()
@@ -148,21 +149,32 @@ export function galaxyLayer(canvas:HTMLCanvasElement,limit:number,
     if(size===current)return
     current=size
     request?.abort()
-    release(uniform.value)
-    uniform.value=null
-    canvas.dataset.galaxy=size?'loading':'off'
-    if(!size)return
+    if(!size){
+      release(uniform.value)
+      uniform.value=null
+      resident=''
+      canvas.dataset.galaxy='off'
+      return
+    }
+    // Leave the previous sky visible until the replacement bitmap has decoded.
+    canvas.dataset.galaxy='loading'
     const {signal}=request=new AbortController()
     async function prepare(resolution:string):Promise<void>{
+      if(resident===resolution){
+        canvas.dataset.galaxy=resident
+        return
+      }
       try{
         const texture=await load('milkyway-'+resolution+'.webp',false,signal)
         if(signal.aborted){release(texture);return}
+        release(uniform.value)
         uniform.value=texture
+        resident=resolution
         canvas.dataset.galaxy=resolution
       }catch{
         if(signal.aborted)return
         if(resolution==='8k')return prepare('4k')
-        canvas.dataset.galaxy='error'
+        canvas.dataset.galaxy=resident||'error'
         canvas.dispatchEvent(new Event('maperror'))
       }
     }
