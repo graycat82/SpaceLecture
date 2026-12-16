@@ -5,7 +5,8 @@ import { cpus } from 'node:os'
 import assert from 'node:assert/strict'
 
 const lighting=process.env.LIGHT_BENCH
-const dir=lighting?'reports/phase11/'+lighting:process.env.ORBIT_BENCH?'reports/phase10':'reports/phase9'
+const appearance=process.env.APPEARANCE_BENCH
+const dir=appearance?'reports/phase13/'+appearance:lighting?'reports/phase11/'+lighting:process.env.ORBIT_BENCH?'reports/phase10':'reports/phase9'
 await mkdir(dir,{recursive:true})
 const server=await preview({preview:{host:'127.0.0.1',port:0}})
 const full=!!process.env.BENCH
@@ -28,7 +29,7 @@ try{
   console.log(report)
   const click=id=>page.click(id)
   async function measure(name,seconds=60){
-    await page.waitForTimeout(full?10000:800)
+    await page.waitForTimeout(full?(appearance && seconds<60?2000:10000):800)
     await page.screenshot({path:dir+'/'+name+'.png'})
     const results=report.runs[name]=[]
     for(let i=0;i<(full?3:1);i++){
@@ -83,6 +84,32 @@ try{
       await measure(id,id==='jupiter'?60:Number(process.env.COMPARE_SECONDS||60))
     }
   }
+  async function compareAppearance(){
+    // Use the same viewport and quality on both sides of each comparison.
+    const names=process.env.PLANETS?.split(',')??['Earth','Sun','Moon','Mercury','Venus','Mars','Jupiter','Saturn','Uranus','Neptune']
+    for(const body of names){
+      const angle=['Moon','Mercury'].includes(body)?1.45:body==='Saturn'?2.65:.35
+      const utc=body==='Saturn'?'2017-06-15T12:00:00.000':'2025-01-01T00:00:00.000'
+      await page.goto(server.resolvedUrls.local[0]+'?metrics&utc='+utc+'&body='+body+'&angle='+angle)
+      await page.waitForSelector('canvas[data-resources]')
+      await click('[data-panel=settings]')
+      await page.selectOption('#quality','normal')
+      const keys=body==='Earth'?['detail','air','shadow','clouds','vivid','fixed']:
+        body==='Sun'?['detail','effects']:body==='Venus'?['detail','clouds']:['detail']
+      for(const key of keys){
+        const control=key==='fixed'?'#fixed':'#toggle-'+key
+        const initial=await page.isChecked(control)
+        for(const on of [false,true]){
+          await page.setChecked(control,on)
+          await page.keyboard.press('Escape')
+          await measure(body+'-'+key+'-'+Number(on),Number(process.env.COMPARE_SECONDS||60))
+          await click('[data-panel=settings]')
+        }
+        await page.setChecked(control,initial)
+        if(process.env.DETAIL_ONLY)break
+      }
+    }
+  }
   async function standard(){
     if(!process.env.ORBIT_BENCH){
       await measure('lowOrbit')
@@ -122,7 +149,8 @@ try{
       await measure('low')
     }
   }
-  if(lighting)await compareLighting()
+  if(appearance)await compareAppearance()
+  else if(lighting)await compareLighting()
   else await standard()
   console.log('PASS')
 }finally{

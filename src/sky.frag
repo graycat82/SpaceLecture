@@ -2,7 +2,9 @@ varying vec3 direction;
 uniform sampler2D sky, patterns;
 uniform float skyGain;
 uniform bool coordinates, vivid, galaxy, figures, air, ecliptic;
-uniform float radiusSin, exposure;
+uniform float radiusSin, exposure,solarPixels;
+uniform bool detail;
+uniform vec3 solarPole;
 uniform vec3 center, light;
 uniform vec3 solarDirection, zenith;
 uniform float solarRadius, airBlend, visibility, opaqueVisibility;
@@ -41,16 +43,27 @@ void main(){
   if(dot(ray,solarDirection)>0.){
     vec3 radialSun=ray-solarDirection*dot(ray,solarDirection);
     float d=max(0.,length(radialSun)/solarRadius-1.);
-    float angle = atan(radialSun.y,radialSun.x);
+    // Project onto a stable solar tangent frame, independent of camera roll.
+    vec3 x=cross(solarDirection,solarPole);
+    if(dot(x,x)<.00001)x=cross(solarDirection,vec3(1,0,0));
+    x=normalize(x);
+    float angle=atan(dot(radialSun,cross(x,solarDirection)),dot(radialSun,x)+1.e-15);
     float corona = .68*exp(-d*23.)+.075*exp(-d*6.)+.005*exp(-d*2.);
     corona *= .95+.055*sin(angle*17.)+.04*cos(angle*49.);
     float streamers=pow(abs(sin(7.*angle+.22*sin(angle*21.))),6.);
     corona+=(1.-opaqueVisibility)*(.22+.11*streamers)*exp(-d*1.9);
+    if(detail && d<5.){
+      float nearMix=smoothstep(12.,140.,solarPixels);
+      float plume=sin(5.*angle+.47*sin(13.*angle+1.4*d));
+      float filaments=sin(89.*angle+.8*sin(33.*angle)+d*5.);
+      corona*=1.+nearMix*(.19*plume+.058*filaments);
+      corona+=nearMix*.071*pow(abs(plume),9.)*exp(-d*6.);
+    }
     color += mix(vec3(.84,.93,1.),vec3(1.,.42,.095),opaqueVisibility)*corona;
   }
   if(body==0 && air && dot(ray,center)>0.){
     float day = smoothstep(-.24,.26,dot(normalize(radial),light)+dot(-center,light)*radiusSin);
-    color += (1.-airBlend)*vec3(.065,.38,.95)*(.024+.976*day)*(.62*exp(-d*166.)+.095*exp(-d*34.));
+    color += (1.-airBlend)*vec3(.065,.38,.95)*(.024+.976*day)*(.56*exp(-d*222.)+.085*exp(-d*54.));
   }
   // Single-scattering approximation. Slant path grows at the horizon;
   // Rayleigh and forward Mie phases scatter the attenuated solar spectrum.
@@ -73,8 +86,11 @@ void main(){
     scatter+=vec3(.022,.068,.22)*exp(-abs(elevation)*13.)*airBlend;
     if(body==5){
       // Dust reddens the sky while the forward lobe near the Sun stays blue.
-      scatter=mix(vec3(.52,.19,.072),vec3(.13,.35,.72),pow(max(0.,mu),48.))
-        *smoothstep(-.18,.15,elevation)*airBlend;
+      float sunset=exp(-abs(elevation)*8.);
+      float forward=pow(max(0.,mu),76.);
+      vec3 dust=vec3(.52,.19,.072)*(1.+.28*exp(-h*6.));
+      vec3 blue=vec3(.13,.35,.72)+vec3(.18,.39,.65)*sunset;
+      scatter=mix(dust,blue,forward)*smoothstep(-.18,.15,elevation)*airBlend;
     }else if(body==4 || body==606){
       transmission*=1.-airBlend;
       scatter=vec3(.83,.43,.11)*(.14+.85*day)*airBlend;

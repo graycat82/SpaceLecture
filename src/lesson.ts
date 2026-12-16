@@ -40,6 +40,8 @@ export function decode(hash:string):Lesson|undefined{
     if(horizon!==undefined&&!['center','upper','disc','lower'].includes(horizon))return
     if((zone!=='KST'&&zone!=='UTC')||!Number.isFinite(rate)||!between(Math.abs(rate),.01,31556952))return
     if(watch!=='Sun'&&(!site||!companionsOf(anchor).includes(watch)))return
+    // Older share links inherit the default shading level.
+    if(display && !Object.hasOwn(display,'detail'))display.detail=true
     if(![tracking,earthView,learning,fixed,upper,solar,...keys.map(k=>display[k])].every(x=>typeof x==='boolean'))return
     const clean=settings(false)
     for(const key of keys)clean[key]=display[key]

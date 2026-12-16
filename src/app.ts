@@ -79,7 +79,10 @@ async function start() {
   if(!shared&&params.has('utc')){
     try{initial=utcTime(params.get('utc')!,'UTC')}catch{invalid=true}
   }
-  let fixed=!!shared?.fixed||params.has('fixed')
+  let fixed=shared?.fixed??params.has('fixed')
+  const exposureSwitch=el<HTMLInputElement>('#fixed')
+  exposureSwitch.checked=fixed
+  exposureSwitch.onchange=()=>{fixed=exposureSwitch.checked}
   const [scene]=await Promise.all([createScene(canvas),orbits.prepare(initial)])
   let frame = snapshot(initial)
   const quality=el<HTMLSelectElement>('#quality')
@@ -101,7 +104,7 @@ async function start() {
   el('#minimal').onclick = () => toggleMode(false)
   canvas.addEventListener('maperror', () => notify('일부 지도를 불러오지 못했습니다.'))
   function skyNote(){
-    const mode=values.vivid?'감상 모드 · 별빛과 은하수 색을 강조합니다.':'관측 모드 · J2000 고정 천구입니다.'
+    const mode=values.vivid?'감상 모드 · 천체와 은하수 색을 강조합니다.':'관측 모드 · J2000 고정 천구입니다.'
     const status=canvas.dataset.galaxy
     const quality=!values.galaxy?'':status==='error'?'은하수 로드 실패':status==='8k'?'은하수 8K':
       status==='4k'?(values.ultra?'은하수 4K 대체 표시':'은하수 4K'):'은하수 로드 중'
@@ -348,7 +351,7 @@ async function start() {
       learning=s.learning
       study.setAttribute('aria-pressed',String(learning))
       scope.checked=s.fov===3
-      fixed=s.fixed
+      exposureSwitch.checked=fixed=s.fixed
       Object.assign(values,s.display)
       const reduced=values.ultra&&scene.limit<8192
       if(reduced)values.ultra=false

@@ -20,10 +20,12 @@ void main(){
     float arc=mod(i,11.);
     float t=fract(u+seconds*.062);
     float arch=sin(t*3.14159265);
+    float resolved=smoothstep(2.,6.,size);
+    float strand=sin(t*tau*2.+floor(v*4.)*1.57+arc);
     float lon=arc*2.4+(t-.5)*(.14+.12*hash(arc));
-    float lat=.44*sin(arc*1.6)+arch*(w-.5)*.027;
-    p=surfaceAt(lon,lat)*(1.+arch*(.065+.067*hash(arc+9.)+.019*v));
-    emission=vec4(1.,.22+.32*v,.07,.078);
+    float lat=.44*sin(arc*1.6)+arch*((w-.5)*.015+.011*strand*resolved);
+    p=surfaceAt(lon,lat)*(1.+arch*(.065+.067*hash(arc+9.)+.019*v+.008*strand*resolved));
+    emission=vec4(1.,.22+.32*v,.07,.052+.048*resolved);
   }else if(body==0){
     // Two rippling curtains around a tilted illustrative magnetic axis.
     float lon=u*tau;

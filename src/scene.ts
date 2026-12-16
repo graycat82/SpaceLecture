@@ -86,6 +86,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     localLight: { value: new Vector3() },
     air: { value: true }, clouds: { value: true }, shadow: { value: true },
     equator: { value: false }, grid: { value: false }, ecliptic: { value: false },
+    detail:{value:false}, solarPole:{value:new Vector3()}, solarPixels:{value:0},
     skyGain:{value:1}, vivid:{value:false}, coordinates:{value:false}, galaxy: { value: false }, figures: { value: false },
   }
   scene.add(stars)
@@ -125,15 +126,17 @@ export async function createScene(canvas: HTMLCanvasElement) {
   // Render far to near. Compress distance and radius together so angular size
   // survives the journey between the Sun and a metre-high surface observer.
   const models = targets.map(id => {
-    const uniforms = { ...u, ...lighting(), body:{value:bodies[id].shader}, planetAxis:{value:new Vector3()}, wind:{value:0}, cloudsMap:{value:cloudsMap}, surface:{value:day},
+    const uniforms = { ...u, ...lighting(), viewLocal:{value:new Vector3()}, discSize:{value:0},
+      body:{value:bodies[id].shader}, planetAxis:{value:new Vector3()}, wind:{value:0}, cloudsMap:{value:cloudsMap}, surface:{value:day},
       sunlight:{value:new Vector3()}, localLight:{value:new Vector3()} }
     const material = new ShaderMaterial({ uniforms, vertexShader:globe.material.vertexShader,
       fragmentShader:profile+shadowCode+moonCode+surface, depthTest:false, depthWrite:true })
     const mesh = new Mesh(globe.geometry,material)
     scene.add(mesh)
-    const ring=makeRing(id)
+    const ringInputs=bodies[id].ring?lighting():undefined
+    const ring=ringInputs&&makeRing(id,ringInputs)
     if(ring)scene.add(ring)
-    return {id,mesh,uniforms,ring}
+    return {id,mesh,uniforms,ring,ringInputs}
   })
   const local = { ...u, inverse:{value:new Matrix4()}, origin:{value:new Vector3()},
     c:{value:0}, middle:{value:1}, polar:{value:1}, anchorMeters:{value:new Vector3()} }
@@ -269,6 +272,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     u.surface.value=textures[target] ?? day
     u.light.value.copy(sun).sub(frame.centers[target]).normalize()
 
+    u.solarPole.value.copy(pole).applyMatrix3(frame.rotation.Sun)
     u.solarRadius.value=bodies.Sun.radius/solar.length()
     u.solarDirection.value.copy(solar).normalize()
     if(nav.site)u.zenith.value.copy(up)
@@ -280,7 +284,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
       frame.centers.Sun.clone().sub(frame.centers[nav.selected]).normalize()))/2
     const goal=target==='Sun'?1:1.64-.52*phase
     u.exposure.value=fixedExposure?1.25:goal+(u.exposure.value-goal)*Math.exp(-dt*4)
-    u.drift.value=(frame.ms/86400000*.022)%1
+    const days=frame.ms/86400000
+    u.drift.value=(days*.022)%1
     // Night adaptation depends on local solar altitude, eclipse and lunar phase.
     const moon=frame.centers.Moon.clone().sub(eye)
     const moonlit=nav.site && nav.anchor==='Earth'
@@ -290,6 +295,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const gain=skyGain(up.dot(u.solarDirection.value),u.visibility.value,haze,moonlit,opaque)*(target==='Sun'?.12:1)
     u.skyGain.value=gain
     u.vivid.value=settings.vivid
+    u.detail.value=settings.detail && ratio>.75 && quality.mode!=='low'
+    u.solarPixels.value=u.solarRadius.value*h*ratio/(2*Math.tan(fov*Math.PI/360))
     u.coordinates.value=guides&&settings.coordinates
     readout.hidden=!u.coordinates.value
     if(!readout.hidden){
@@ -315,10 +322,11 @@ export async function createScene(canvas: HTMLCanvasElement) {
       })
     }
 
-    function illuminate(uniforms:ReturnType<typeof lighting>,id:Target,transform:Matrix4){
-      if(id==='Sun')return
+    // Rings and solid receivers share the same occultation data. A ring
+    // extends the receiver cone but keeps the parent's equatorial unit.
+    function shadowInputs(uniforms:ReturnType<typeof lighting>,id:Target,transform:Matrix4,extent:number){
       const unit=bodies[id].radius
-      const group=candidates(frame,id,frame.centers[id],sun.clone().sub(frame.centers[id]),unit)
+      const group=candidates(frame,id,frame.centers[id],sun.clone().sub(frame.centers[id]),extent*unit)
       // All potential blockers fit WebGL2 even if every other body aligns.
       if(group.length>uniforms.occluders.value.length/4)throw Error('차폐 천체 버퍼 크기 초과')
       uniforms.sourcePos.value.copy(sun).sub(frame.centers[id]).applyMatrix4(transform).divideScalar(unit)
@@ -329,6 +337,12 @@ export async function createScene(canvas: HTMLCanvasElement) {
           .divideScalar(unit).toArray(uniforms.occluders.value,i*4)
         uniforms.occluders.value[4*i+3]=bodies[other].radius/unit
       }
+    }
+
+    function illuminate(uniforms:ReturnType<typeof lighting>,id:Target,transform:Matrix4){
+      if(id==='Sun')return
+      const unit=bodies[id].radius
+      shadowInputs(uniforms,id,transform,1)
       const reflected=bounce(frame,id,sun)
       if(reflected)uniforms.bouncePos.value.copy(reflected.position).applyMatrix4(transform)
       if(id==='Saturn'||isSatellite(id))uniforms.prime.value.set(1,0,0).applyMatrix3(frame.rotation[id]).applyMatrix4(transform)
@@ -368,7 +382,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const foreground=sorted.filter(item=>item.range<35)
     // Keep the whole label clear of a foreground disc, including its edges.
     const labelMargin=2*Math.tan(fov*Math.PI/360)*70/h
-    for(const [index,{id,mesh,uniforms,ring,center:p,range:r}] of sorted.entries()){
+    for(const [index,{id,mesh,uniforms,ring,ringInputs,center:p,range:r}] of sorted.entries()){
       const scale=1+blend*Math.max(0,Math.min(r*.38,Math.max(1.14,r*.012))-1)
       scales.set(id,scale)
       const size=4*scale/r
@@ -416,8 +430,11 @@ export async function createScene(canvas: HTMLCanvasElement) {
       const light=sun.clone().sub(frame.centers[id]).normalize()
       uniforms.planetAxis.value.copy(pole).applyMatrix3(frame.rotation[id]).transformDirection(camera.matrixWorldInverse)
       if(id==='Venus' && venusClouds)uniforms.cloudsMap.value=venusClouds
-      uniforms.wind.value=frame.ms/86400000
-      if(ring){
+      // Wrap phase in double precision before conversion to GL floats.
+      uniforms.wind.value=id==='Venus'?(days*(.25-1/243))%1:(days/18)%1
+      uniforms.discSize.value=pixels
+      if(id==='Earth')uniforms.viewLocal.value.copy(p).negate().applyQuaternion(mesh.quaternion.clone().invert()).divideScalar(bodies[id].radius)
+      if(ring && ringInputs){
         const inv=frame.rotation[id].clone().transpose()
         ring.visible=!!textures[id]
         ring.position.copy(mesh.position)
@@ -426,6 +443,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
         const ru=ring.material.uniforms
         ru.eye.value.copy(p).negate().applyMatrix3(inv).divideScalar(bodies[id].radius*scale)
         ru.sun.value.copy(light).applyMatrix3(inv)
+        shadowInputs(ringInputs,id,new Matrix4().setFromMatrix3(inv),bodies[id].ring)
+        ru.detail.value=u.detail.value
+        ru.vivid.value=settings.vivid
         ru.brightness.value=uniforms.irradiance.value*u.exposure.value
         ring.renderOrder=index*2+1
       }
@@ -471,6 +491,15 @@ export async function createScene(canvas: HTMLCanvasElement) {
     renderer.render(scene,camera)
     if(import.meta.env.PROD && diagnostics){
       const {memory,render}=renderer.info
+      const mesh=selected.mesh
+      canvas.dataset.appearance=JSON.stringify({
+        ms:frame.ms,exposure:u.exposure.value,detail:u.detail.value,drift:u.drift.value,
+        wind:selected.uniforms.wind.value,diameter:selected.uniforms.discSize.value,
+        segments:mesh.geometry.parameters.widthSegments,
+        ringSide:selected.ring?.material.uniforms.eye.value.z,
+        shadows:selected.ring?.material.uniforms.count.value,
+        spin:mesh.quaternion.toArray(),
+      })
       canvas.dataset.resources=[memory.textures,memory.geometries,render.triangles,render.calls,ratio].join(',')
     }
     const localEye=selected.center.clone().negate().applyMatrix3(frame.rotation[nav.selected].clone().transpose())
