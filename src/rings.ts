@@ -1,6 +1,6 @@
 import { DoubleSide, Mesh, PlaneGeometry, ShaderMaterial, Vector3 } from 'three'
 import profile from './rings.glsl?raw'
-import { bodies, type Target } from './display'
+import { bodies, type SceneTarget as Target } from './display'
 
 // Each disc lives in the body's equatorial plane. Explicit ray tests avoid
 // relying on a shared depth buffer across differently compressed distances.

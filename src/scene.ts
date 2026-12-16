@@ -6,12 +6,14 @@ import {
 } from 'three'
 import { decode } from 'tiff'
 import { AstroTime } from 'astronomy-engine'
-import { positions, snapshot } from './ephemeris'
-import { bodies, type Settings, type Target } from './display'
+import { primaryPositions, snapshot } from './ephemeris'
+import { orbits } from './orbits'
+import moonCode from './moon.glsl?raw'
+import { bodies, isSatellite, type Settings, type SceneTarget as Target } from './display'
 import { type Navigation, targets, surfacePoint, coordinates } from './navigation'
 import { makeRing } from './rings'
 import profile from './rings.glsl?raw'
-import { apparentSun, galileans, hasCompanion, companion, eclipse, flux, refraction } from './observation'
+import { apparentSun, companionsOf, solarMask, flux, refraction } from './observation'
 import shadowCode from './shadow.glsl?raw'
 import ground from './ground.frag?raw'
 import surface from './surface.frag?raw'
@@ -58,8 +60,12 @@ function orbitPoints(target: Target, ms: number) {
   const period = bodies[target].period
   const points = []
   for (let i = -90; i <= 90; i++) {
-    const state = positions(new AstroTime(new Date(ms + i * period * 86400000 / 180)))
-    points.push(state[target].sub(state[parent]).divideScalar(bodies[target].radius))
+    const time=new AstroTime(new Date(ms + i * period * 86400000 / 180))
+    if(isSatellite(target))points.push(orbits.position(target,time.tt).divideScalar(bodies[target].radius))
+    else {
+      const state=primaryPositions(time)
+      points.push(state[target].sub(state[parent]).divideScalar(bodies[target].radius))
+    }
   }
   return points
 }
@@ -76,12 +82,12 @@ export async function createScene(canvas: HTMLCanvasElement) {
   const textures: Partial<Record<Target,Texture>> = {Earth:day}
   // Shared shadow calculation, independent uniforms for each coordinate frame.
   const lighting=()=>({
-    sourcePos:{value:new Vector3()}, blockerPos:{value:new Vector3()},
-    sourceSize:{value:0}, blockerSize:{value:0}, irradiance:{value:1},
+    sourcePos:{value:new Vector3()}, blockers:{value:Array.from({length:7},()=>new Vector3())},
+    sizes:{value:new Float32Array(7)}, count:{value:0},
+    sourceSize:{value:0}, irradiance:{value:1},
   })
   const u = {
     planetAxis:{value:new Vector3()}, wind:{value:0}, gas:{value:false}, metersPerUnit:{value:1},
-    satellites:{value:Array.from({length:4},()=>new Vector3())},
     ...lighting(), visibility:{value:1},
     body: { value: 0 }, surface: { value: day }, nightMap: { value: night },
     cloudsMap: { value: cloudsMap }, oceanMap: { value: ocean },
@@ -96,7 +102,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     stars: { value: true }, galaxy: { value: false }, figures: { value: false },
   }
   const globe = new Mesh(new SphereGeometry(1, 192, 128), new ShaderMaterial({
-    uniforms: u, fragmentShader: profile+shadowCode+surface, vertexShader: `
+    uniforms: u, fragmentShader: profile+shadowCode+moonCode+surface, vertexShader: `
       varying vec3 offsetEye;
       varying vec2 mapUV;
       varying vec3 normalEye;
@@ -130,7 +136,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const uniforms = { ...u, ...lighting(), body:{value:bodies[id].shader}, planetAxis:{value:new Vector3()}, wind:{value:0}, cloudsMap:{value:cloudsMap}, surface:{value:day},
       sunlight:{value:new Vector3()}, localLight:{value:new Vector3()} }
     const material = new ShaderMaterial({ uniforms, vertexShader:globe.material.vertexShader,
-      fragmentShader:profile+shadowCode+surface, depthTest:false, depthWrite:true })
+      fragmentShader:profile+shadowCode+moonCode+surface, depthTest:false, depthWrite:true })
     const mesh = new Mesh(globe.geometry,material)
     scene.add(mesh)
     const ring=makeRing(id)
@@ -138,12 +144,14 @@ export async function createScene(canvas: HTMLCanvasElement) {
     return {id,mesh,uniforms,ring}
   })
   const local = { ...u, inverse:{value:new Matrix4()}, origin:{value:new Vector3()},
-    c:{value:0}, polar:{value:1}, anchorMeters:{value:new Vector3()} }
+    c:{value:0}, middle:{value:1}, polar:{value:1}, anchorMeters:{value:new Vector3()} }
   const terrain = new Mesh(background.geometry,new ShaderMaterial({
-    uniforms:local,vertexShader:background.material.vertexShader,fragmentShader:profile+shadowCode+ground,
+    uniforms:local,vertexShader:background.material.vertexShader,fragmentShader:profile+shadowCode+moonCode+ground,
     side:BackSide,depthTest:false,depthWrite:false,
   }))
-  terrain.renderOrder=30
+  // Interleave transparent rings with their parent, behind nearer moons.
+  for(const object of [terrain,axis,orbit,...models.map(m=>m.mesh)])object.material.transparent=true
+  terrain.renderOrder=2*targets.length+3
   scene.add(terrain)
   let figures: Promise<Texture> | undefined
   let orbitEpoch=-Infinity
@@ -153,6 +161,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
   const failed=new Set<Target>()
   let venusClouds:Texture|undefined
   function prepare(id: Target) {
+    if(!bodies[id].file){textures[id]=day;return}
     if (!textures[id] && !pending.has(id)) {
       pending.set(id,Promise.all([load(bodies[id].file),id==='Venus'?load('2k_venus_atmosphere.jpg'):undefined])
         .then(([texture,layer])=>{ textures[id]=texture; if(layer)venusClouds=layer })
@@ -179,7 +188,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
       camera.updateProjectionMatrix()
     }
     const fov=telescope && nav.site?3:38
-    if(camera.fov!==fov){
+    const near=bodies[nav.anchor].radius<400?.001:.01
+    if(camera.fov!==fov || camera.near!==near){
+      camera.near=near
       camera.fov=fov
       camera.updateProjectionMatrix()
     }
@@ -188,8 +199,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const sun=apparentSun(frame)
     const eye=frame.centers[nav.anchor].clone().add(nav.offset)
     const solar=sun.clone().sub(eye)
-    const moon=frame.centers.Moon.clone().sub(eye)
-    u.visibility.value=nav.anchor==='Earth'?1-eclipse(solar,moon,bodies.Moon.radius).fraction:1
+    u.visibility.value=nav.anchor==='Sun'?1:1-solarMask(frame,nav.anchor,nav.offset).fraction
     // Bend visible discs towards the zenith near the terrestrial horizon.
     // Keep the actual shadow geometry and the clock independent of rendering.
     const up=new Vector3(0,0,1)
@@ -226,8 +236,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
     if(nav.site)u.zenith.value.copy(up)
     else u.zenith.value.copy(u.center.value).negate()
     const altitude=nav.site?.height??(range-1)*bodies[target].radius
-    u.airBlend.value=settings.air && !['Moon','Sun','Mercury','Pluto'].includes(target)
-      ? Math.exp(-Math.max(0,altitude)/(bodies[target].giant?180:target==='Venus'?60:17)) : 0
+    u.airBlend.value=settings.air && !['Moon','Sun','Mercury','Pluto'].includes(target) && (!isSatellite(target)||target==='Titan')
+      ? Math.exp(-Math.max(0,altitude)/(bodies[target].giant?180:target==='Venus'||target==='Titan'?60:17)) : 0
     const phase=(1-selected.center.clone().normalize().dot(
       frame.centers.Sun.clone().sub(frame.centers[nav.selected]).normalize()))/2
     const goal=target==='Sun'?1:1.64-.52*phase
@@ -242,16 +252,20 @@ export async function createScene(canvas: HTMLCanvasElement) {
 
     function illuminate(uniforms:ReturnType<typeof lighting>,id:Target,transform:Matrix4){
       if(id==='Sun')return
-      const other=companion(id), unit=bodies[id].radius
+      const group=companionsOf(id), unit=bodies[id].radius
       uniforms.sourcePos.value.copy(sun).sub(frame.centers[id]).applyMatrix4(transform).divideScalar(unit)
-      uniforms.blockerPos.value.copy(frame.centers[other]).sub(frame.centers[id]).applyMatrix4(transform).divideScalar(unit)
       uniforms.sourceSize.value=bodies.Sun.radius/unit
-      uniforms.blockerSize.value=hasCompanion(id)?bodies[other].radius/unit:0
+      uniforms.count.value=group.length
+      for(const [i,other] of group.entries()){
+        uniforms.blockers.value[i].copy(frame.centers[other]).sub(frame.centers[id]).applyMatrix4(transform).divideScalar(unit)
+        uniforms.sizes.value[i]=bodies[other].radius/unit
+      }
       const power=flux(uniforms.sourcePos.value.length()*unit)/1361
       uniforms.irradiance.value=fixedExposure || bodies[id].shader<3 ? power : power**.055
     }
     const polarRatio=bodies[target].polar/bodies[target].radius
     const cameraLocal=center.clone().applyMatrix3(frame.rotation[target].clone().transpose())
+    cameraLocal.y*=bodies[target].radius/bodies[target].middle
     cameraLocal.z/=polarRatio
     terrain.visible=cameraLocal.length()<1.045*bodies[target].radius && target!=='Sun'
     if (terrain.visible) {
@@ -265,21 +279,27 @@ export async function createScene(canvas: HTMLCanvasElement) {
       local.origin.value.copy(center).negate().applyMatrix3(inv).divideScalar(bodies[target].radius)
       local.anchorMeters.value.copy(local.origin.value).multiplyScalar(bodies[target].radius*1000)
       for (const key of ['x','y','z'] as const) local.anchorMeters.value[key]%=1024
+      local.middle.value=bodies[target].radius/bodies[target].middle
+      local.origin.value.y*=local.middle.value
       local.origin.value.z*=local.polar.value
       local.c.value=local.origin.value.lengthSq()-1
       u.localLight.value.copy(u.light.value).applyMatrix3(inv)
     }
     const labels=[]
-    const foreground=center.clone().normalize()
-    const angularRadius=Math.asin(Math.min(1,1/range))
+    // A moon can be nearer to its parent in parent radii than the observer
+    // is to the moon in moon radii. Check every large disc along the sightline.
+    const foreground=sorted.filter(item=>item.range<35)
+    // Keep the whole label clear of a foreground disc, including its edges.
+    const labelMargin=2*Math.tan(fov*Math.PI/360)*70/h
     for(const [index,{id,mesh,uniforms,ring,center:p,range:r}] of sorted.entries()){
       const scale=1+blend*Math.max(0,Math.min(r*.38,Math.max(1.14,r*.012))-1)
       scales.set(id,scale)
       const size=4*scale/r
       const screen=p.clone().setLength(4).project(camera)
       const visible=screen.z<1 && Math.abs(screen.x)<1.15 && Math.abs(screen.y)<1.15
-      const hidden=id!==target && p.length()>center.length() && p.angleTo(foreground)<angularRadius+.018
-      if(guides && settings.names && !terrain.visible && visible && !hidden && r>35){
+      if(guides && settings.names && !terrain.visible && visible && r>35 &&
+        !foreground.some(item=>p.lengthSq()>item.center.lengthSq() &&
+          p.angleTo(item.center)<Math.asin(Math.min(1,1/item.range))+labelMargin)){
         labels.push({id,x:(1+screen.x)*w/2,y:(1-screen.y)*h/2,scale})
       }
       // Offscreen targets load on demand, or earlier when selected for approach.
@@ -288,9 +308,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
           prepare(id)?.catch(()=>{failed.add(id); canvas.dispatchEvent(new Event('maperror'))})
       }
       mesh.visible=!(terrain.visible && id===target) && !!textures[id]
-      mesh.renderOrder=index
+      mesh.renderOrder=index*2
       mesh.position.copy(p).setLength(4)
-      mesh.scale.set(size,size*bodies[id].polar/bodies[id].radius,size)
+      mesh.scale.set(size,size*bodies[id].polar/bodies[id].radius,size*bodies[id].middle/bodies[id].radius)
       mesh.quaternion.setFromRotationMatrix(new Matrix4().setFromMatrix3(frame.rotation[id])
         .multiply(new Matrix4().makeRotationX(Math.PI/2)))
       uniforms.surface.value=textures[id] ?? day
@@ -299,14 +319,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
       uniforms.planetAxis.value.copy(pole).applyMatrix3(frame.rotation[id]).transformDirection(camera.matrixWorldInverse)
       if(id==='Venus' && venusClouds)uniforms.cloudsMap.value=venusClouds
       uniforms.wind.value=frame.ms/86400000
-      if(id==='Jupiter'){
-        for(const [k,moon] of galileans.entries())
-          u.satellites.value[k].copy(frame.centers[moon]).sub(frame.centers.Jupiter)
-            .divideScalar(bodies.Jupiter.radius).applyMatrix4(camera.matrixWorldInverse)
-      }
       if(ring){
         const inv=frame.rotation[id].clone().transpose()
-        ring.visible=!!textures[id] && (id===target || !terrain.visible)
+        ring.visible=!!textures[id]
         ring.position.copy(mesh.position)
         ring.scale.setScalar(size)
         ring.quaternion.setFromRotationMatrix(new Matrix4().setFromMatrix3(frame.rotation[id]))
@@ -314,7 +329,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
         ru.eye.value.copy(p).negate().applyMatrix3(inv).divideScalar(bodies[id].radius*scale)
         ru.sun.value.copy(light).applyMatrix3(inv)
         ru.brightness.value=uniforms.irradiance.value*u.exposure.value
-        ring.renderOrder=index
+        ring.renderOrder=index*2+1
       }
       uniforms.sunlight.value.copy(light).transformDirection(camera.matrixWorldInverse)
       uniforms.localLight.value.copy(light).applyQuaternion(mesh.quaternion.clone().invert())
@@ -323,7 +338,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     axis.position.copy(selected.mesh.position)
     axis.scale.copy(selected.mesh.scale)
     axis.quaternion.copy(selected.mesh.quaternion)
-    axis.renderOrder=20
+    axis.renderOrder=2*targets.length+2
     orbit.visible=guides && settings.orbit && nav.selected!=='Sun' && !terrain.visible
     if(orbit.visible) {
       const id=nav.selected
@@ -338,7 +353,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
       orbit.position.copy(selected.center).addScaledVector(midpoint,-bodies[id].radius)
         .multiplyScalar(4/selected.center.length())
       orbit.scale.setScalar(4/selected.range)
-      orbit.renderOrder=19
+      orbit.renderOrder=2*targets.length+1
     }
     let marker: Vector3 | undefined
     if(nav.pin && guides) {

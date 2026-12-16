@@ -1,9 +1,10 @@
+import { orbits } from './orbits'
 import { snapshot } from './ephemeris'
 import { angularSize,createCatalog,diameter } from './catalog'
-import { bodies, keys, options, persist, settings, type Target } from './display'
+import { bodies, keys, options, persist, settings, type SceneTarget as Target } from './display'
 import { createScene } from './scene'
 import { utcTime } from './time'
-import { companion, observe, refraction, flux, apparentSun, solarMask } from './observation'
+import { hasCompanion, observe, refraction, flux, apparentSun, solarMask } from './observation'
 import { timeline } from './timeline'
 import { Navigation, targets, approachRange, floorHeight } from './navigation'
 import './app.css'
@@ -44,10 +45,10 @@ function toggleMode(hide: boolean) {
 }
 
 async function start() {
-  const scene = await createScene(canvas)
   let learning=false
   const params = new URLSearchParams(location.search)
   const initial = params.has('utc') ? utcTime(params.get('utc')!, 'UTC') : Date.now()
+  const [scene]=await Promise.all([createScene(canvas),orbits.prepare(initial)])
   let frame = snapshot(initial)
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-icon]')) {
     const path = icons[button.dataset.icon as keyof typeof icons]
@@ -111,16 +112,26 @@ async function start() {
   const scope=el<HTMLInputElement>('#scope')
   el('#return').onclick=()=>{nav.leave();canvas.focus()}
   function aim(sign?:1|-1){
-    if(!nav.site || nav.anchor==='Sun')return
+    if(orbitRequest || !nav.site || nav.anchor==='Sun')return
     const ms=sign?time.find(nav,sign):frame.ms
     if(ms===undefined)return
-    const view=observe(snapshot(ms),nav.anchor,nav.site)
-    const other=el<HTMLSelectElement>('#watch').value==='other'
+    const other=time.watched()
+    const view=observe(snapshot(ms),nav.anchor,nav.site,other)
     const target=other?view.other:view.sun
-    scene.prepare(other?companion(nav.anchor):'Sun')?.catch(()=>notify('천체 지도를 불러오지 못했습니다.'))
+    scene.prepare(other??'Sun')?.catch(()=>notify('천체 지도를 불러오지 못했습니다.'))
     if(sign)scope.checked=false
     const bend=nav.anchor==='Earth' && values.air?refraction(nav.site.height,target.altitude):0
     nav.face(target.azimuth,target.altitude+(sign ? .03 : bend))
+    panel()
+    canvas.focus()
+  }
+  el('#transit').onclick=()=>{
+    if(orbitRequest || !nav.site || nav.anchor!=='Mars')return
+    const ms=time.transit(nav)
+    if(ms===undefined)return
+    const {sun}=observe(snapshot(ms),'Mars',nav.site)
+    nav.face(sun.azimuth,sun.altitude)
+    scope.checked=true
     panel()
     canvas.focus()
   }
@@ -224,10 +235,24 @@ async function start() {
   const messages={fly:'접근 중',land:'착륙 중',return:'궤도로 복귀 중'}
   let last=performance.now()
   let previous=''
+  let orbitRequest:Promise<void>|undefined
   function draw(now:number){
     const dt=Math.max(0,Math.min(.08,(now-last)/1000))
     last=now
     const ms=time.at(now)
+    const request=orbits.prepare(ms)
+    if(request){
+      if(orbitRequest!==request){
+        orbitRequest=request
+        canvas.setAttribute('aria-busy','true')
+        el('#status').textContent='위성 궤도를 불러오는 중…'
+        previous=''
+        request.catch(()=>{if(orbitRequest===request)notify('위성 자료 로드 실패 · 5초 후 재시도합니다.')})
+      }
+      requestAnimationFrame(draw)
+      return
+    }
+    if(orbitRequest){orbitRequest=undefined;canvas.removeAttribute('aria-busy')}
     if(ms!==frame.ms)frame=snapshot(ms)
     nav.update(frame,dt,held,time.takeEdit())
     if(!nav.site && scope.checked)scope.checked=false
@@ -268,7 +293,7 @@ async function start() {
       if(id!=='Sun'){
         const solar=apparentSun(frame).sub(frame.centers[id])
         rows.push(['중심 기준 일사량',flux(solar.length()).toFixed(2)+' W/m²'])
-        if(id==='Earth'||id==='Moon'||id==='Jupiter'){
+        if(hasCompanion(id)){
           rows.push(['중심 기준 태양 가림',solarMask(frame,id).kind])
         }
       }

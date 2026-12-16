@@ -1,10 +1,12 @@
+import models from './satelliteData.json'
+
 // Equatorial/polar radii in km, sidereal orbital periods in days.
 // The numeric shader ID is explicit so menu order cannot change materials.
 function body(shader:number,name:string,radius:number,period:number,file:string,description:string,
-  polar=radius,giant=false,ring=0){
-  return {shader,name,radius,period,file,description,polar,giant,ring}
+  polar=radius,giant=false,ring=0,middle=radius){
+  return {shader,name,radius,period,file,description,polar,giant,ring,middle}
 }
-export const bodies = {
+const primary = {
   Earth:body(0,'지구',6378.1366,365.256,'8k_earth_daymap.jpg','구름과 대기는 시각적 근사입니다.',6378.1366*.996647180302104),
   Moon:body(1,'달',1737.4,27.322,'8k_moon.jpg','위상은 현재 관측 방향의 조명 비율입니다.'),
   Sun:body(2,'태양',695700,0,'2k_sun.jpg','광구 무늬와 코로나는 근사 표현입니다. 외부 관측만 가능합니다.'),
@@ -17,8 +19,48 @@ export const bodies = {
   Neptune:body(9,'해왕성',24764,60182,'2k_neptune.jpg','관측에 가까운 옅은 청록색으로 보정했습니다. 희미한 고리의 밝기는 강조했습니다.',24341,true,2.6),
   Pluto:body(10,'명왕성',1188.3,90560,'PIA20658.jpg','왜행성 · 명왕성계 질량 중심에서 본체 위치를 근사합니다. 빗금은 미관측 영역, 색은 추정입니다.'),
 }
-export type Target = keyof typeof bodies
-export const catalog:Target[]=['Sun','Mercury','Venus','Earth','Moon','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto']
+// Targets natively supported by Astronomy Engine.
+export type Target = keyof typeof primary
+export type Satellite = keyof typeof models
+export const satellites=Object.keys(models) as Satellite[]
+const maps:Partial<Record<Satellite,number>>={"Mimas":17214,"Enceladus":12564,"Tethys":14931,"Dione":12814,"Rhea":14928,"Titan":19658,"Iapetus":11116,"Triton":18668}
+function moon(id:Satellite,name:string,period:number,parent:Target){
+  const {code,radii:[a,b,c]}=models[id]
+  const spin=id==='Nereid'?'자전축과 기준 경도는 추정입니다.':'동주기 자전 모델입니다.'
+  const pia=maps[id]
+  const info=pia?' NASA PIA'+pia+' · 지도 색상과 정렬은 근사입니다.'+
+    (id==='Triton'?' 북쪽 미관측 지대는 추정입니다.':''):' 표면 무늬는 추정입니다.'
+  return {...body(code,name,a,period,pia?'PIA'+pia+'.jpg':'',primary[parent].name+' 위성 · '+spin+info,c,false,0,b),parent}
+}
+export const bodies={...primary,
+  Phobos:moon('Phobos','포보스',0.31891,'Mars'),
+  Deimos:moon('Deimos','데이모스',1.2624,'Mars'),
+  Io:moon('Io','이오',1.769,'Jupiter'),
+  Europa:moon('Europa','유로파',3.551,'Jupiter'),
+  Ganymede:moon('Ganymede','가니메데',7.155,'Jupiter'),
+  Callisto:moon('Callisto','칼리스토',16.689,'Jupiter'),
+  Mimas:moon('Mimas','미마스',0.9424,'Saturn'),
+  Enceladus:moon('Enceladus','엔셀라두스',1.3702,'Saturn'),
+  Tethys:moon('Tethys','테티스',1.888,'Saturn'),
+  Dione:moon('Dione','디오네',2.737,'Saturn'),
+  Rhea:moon('Rhea','레아',4.518,'Saturn'),
+  Titan:moon('Titan','타이탄',15.945,'Saturn'),
+  Iapetus:moon('Iapetus','이아페투스',79.32,'Saturn'),
+  Miranda:moon('Miranda','미란다',1.4135,'Uranus'),
+  Ariel:moon('Ariel','아리엘',2.52,'Uranus'),
+  Umbriel:moon('Umbriel','움브리엘',4.144,'Uranus'),
+  Titania:moon('Titania','티타니아',8.706,'Uranus'),
+  Oberon:moon('Oberon','오베론',13.463,'Uranus'),
+  Triton:moon('Triton','트리톤',5.877,'Neptune'),
+  Nereid:moon('Nereid','네레이드',360.136,'Neptune'),
+  Proteus:moon('Proteus','프로테우스',1.1223,'Neptune'),
+}
+export type SceneTarget=keyof typeof bodies
+export const isSatellite=(id:SceneTarget):id is Satellite=>Object.hasOwn(models,id)
+export const spinSign=(id:SceneTarget)=>isSatellite(id)?Math.sign(models[id].w[1]):id==='Venus'||id==='Uranus'?-1:1
+export const parentOf=(id:SceneTarget)=>id==='Moon'?'Earth':isSatellite(id)?bodies[id].parent:'Sun'
+const order:Target[]=['Sun','Mercury','Venus','Earth','Moon','Mars','Jupiter','Saturn','Uranus','Neptune','Pluto']
+export const catalog=order.flatMap<SceneTarget>(id=>[id,...satellites.filter(m=>parentOf(m)===id)])
 export const options = {
   names: '천체 이름', numbers: '관측 수치', orbit: '공전 궤도', axis: '자전축',
   equator: '적도', grid: '경위선', ecliptic: '황도면', stars: '별',

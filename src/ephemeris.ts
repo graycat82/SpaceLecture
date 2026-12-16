@@ -4,15 +4,16 @@ import {
 } from 'astronomy-engine'
 import { Matrix3, Vector3 } from 'three'
 
+import { bodies, satellites, type Satellite } from './display'
+import { orbits, satelliteRotation } from './orbits'
+
 const radians = Math.PI / 180
 const vector = ({ x, y, z }: { x: number; y: number; z: number }) => new Vector3(x, y, z)
 const bary = (body: Body, time: AstroTime) => vector(BaryState(body, time)).multiplyScalar(KM_PER_AU)
 
 // All geometric positions share the SSB origin and J2000 equatorial axes.
-export function positions(time: AstroTime) {
+export function primaryPositions(time: AstroTime) {
   const Jupiter = bary(Body.Jupiter,time)
-  const moons=JupiterMoons(time)
-  const satellite=(p:typeof moons.io)=>vector(p).multiplyScalar(KM_PER_AU).add(Jupiter)
   // The Pluto system orbit is a barycentric approximation. The prime meridian
   // faces Charon, so the body is displaced in the opposite direction.
   const PlutoBarycenter=bary(Body.Pluto,time)
@@ -23,11 +24,19 @@ export function positions(time: AstroTime) {
     Moon: bary(Body.Moon, time),
     Neptune: bary(Body.Neptune, time),
     Jupiter,
-    Io:satellite(moons.io), Europa:satellite(moons.europa),
-    Ganymede:satellite(moons.ganymede), Callisto:satellite(moons.callisto),
     Mercury:bary(Body.Mercury,time), Venus:bary(Body.Venus,time), Mars:bary(Body.Mars,time),
     Saturn:bary(Body.Saturn,time), Uranus:bary(Body.Uranus,time), PlutoBarycenter, Pluto,
   }
+}
+
+// Retain the independent analytic baseline used for the phase 1 comparison.
+// Interactive scenes always use the JPL grid for the four Galilean moons.
+export function positions(time: AstroTime) {
+  const primary=primaryPositions(time)
+  const moons=JupiterMoons(time)
+  const satellite=(p:typeof moons.io)=>vector(p).multiplyScalar(KM_PER_AU).add(primary.Jupiter)
+  return {...primary,Io:satellite(moons.io),Europa:satellite(moons.europa),
+    Ganymede:satellite(moons.ganymede),Callisto:satellite(moons.callisto)}
 }
 
 // Columns are the fixed prime meridian, 90° east and north in inertial axes.
@@ -49,9 +58,16 @@ export function attitude(body: Body, time: AstroTime) {
 
 export function snapshot(ms: number) {
   const time = new AstroTime(new Date(ms))
+  const centers=primaryPositions(time) as ReturnType<typeof primaryPositions> & Record<Satellite,Vector3>
+  const rotations={} as Record<Satellite,Matrix3>
+  for(const id of satellites){
+    centers[id]=orbits.position(id,time.tt).add(centers[bodies[id].parent])
+    rotations[id]=satelliteRotation(id,time.tt)
+  }
   return {
-    ms, centers: positions(time),
+    ms, centers,
     rotation: {
+      ...rotations,
       Earth: attitude(Body.Earth, time), Sun: attitude(Body.Sun, time),
       Moon: attitude(Body.Moon, time), Neptune: attitude(Body.Neptune, time),
       Jupiter: attitude(Body.Jupiter, time), Mercury:attitude(Body.Mercury,time),

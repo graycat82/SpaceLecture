@@ -1,4 +1,4 @@
-import { bodies,catalog,type Target } from './display'
+import { bodies,catalog,parentOf,isSatellite,type SceneTarget as Target } from './display'
 import type { Frame,Navigation } from './navigation'
 
 export type Action='fly'|'focus'|'track'
@@ -16,9 +16,10 @@ export function createCatalog(action:(id:Target,kind:Action)=>void){
   const rows=catalog.map(id=>{
     const row=document.createElement('div')
     const body=bodies[id]
-    const type=id==='Sun'?'항성':id==='Moon'?'지구 위성':id==='Pluto'?'왜행성':'행성'
+    const type=id==='Sun'?'항성':parentOf(id)!=='Sun'?bodies[parentOf(id)].name+' 위성':id==='Pluto'?'왜행성':'행성'
     const primary=document.createElement('button')
     primary.dataset.body=id
+    if(isSatellite(id))row.classList.add('satellite')
     primary.textContent=body.name+' · '+id
     const note=document.createElement('span')
     note.textContent=type

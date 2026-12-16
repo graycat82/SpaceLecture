@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import { bodies, type Target } from './display'
+import { bodies,isSatellite, type SceneTarget as Target } from './display'
 import type { snapshot } from './ephemeris'
 import { fixed, geodetic, localAxes, type Site } from './observer'
 
@@ -16,11 +16,11 @@ const logMix = (a: number,b: number,t: number) => a*(b/a)**t
 const radius = (id: Target) => bodies[id].radius
 
 export function surfacePoint(id: Target, site: Site) {
-  return fixed(site,radius(id),bodies[id].polar)
+  return fixed(site,radius(id),bodies[id].polar,bodies[id].middle)
 }
 
 export function coordinates(id: Target, p: Vector3): Site {
-  return geodetic(p,radius(id),bodies[id].polar)
+  return geodetic(p,radius(id),bodies[id].polar,bodies[id].middle)
 }
 
 export function localSun(frame: Frame, id: Target) {
@@ -138,7 +138,7 @@ export class Navigation {
       const p = this.center(f,id).negate().applyMatrix3(inverse)
       const v = ray.clone().applyMatrix3(inverse)
       const scale=displayScale(id)
-      const radii = new Vector3(radius(id),radius(id),bodies[id].polar).multiplyScalar(scale)
+      const radii = new Vector3(radius(id),bodies[id].middle,bodies[id].polar).multiplyScalar(scale)
       const origin = p.clone().divide(radii), step = v.clone().divide(radii)
       const dot = origin.dot(step)
       const disc = dot*dot-step.lengthSq()*(origin.lengthSq()-1)
@@ -214,6 +214,7 @@ export class Navigation {
     const delta=f.centers[id].clone().sub(f.centers[this.anchor])
     const dir=delta.clone().normalize()
     const end=id==='Moon' ? f.centers.Earth.clone().sub(f.centers.Moon).normalize()
+      : isSatellite(id) ? f.centers.Sun.clone().sub(f.centers[id]).normalize()
       : id===this.anchor ? from : dir.clone().negate()
     if (id===this.anchor) {
       this.offset.copy(arc(from,end,ease(t))).multiplyScalar(logMix(start.length(),radius(id)*approachRange(id),ease(t)))
@@ -276,7 +277,7 @@ export class Navigation {
       if(!p.lengthSq()) p.copy(pole)
       p.applyMatrix3(f.rotation[id].clone().transpose())
       const r=radius(id), polar=bodies[id].polar
-      const min=1/p.clone().normalize().divide(new Vector3(r,r,polar)).length()+floorHeight(id)
+      const min=1/p.clone().normalize().divide(new Vector3(r,bodies[id].middle,polar)).length()+floorHeight(id)
       if(p.length()<min) {
         const correction=p.clone().setLength(min).sub(p).applyMatrix3(f.rotation[id])
         this.offset.add(correction)
@@ -285,7 +286,7 @@ export class Navigation {
   }
 
   velocity(f: Frame) {
-    if(this.site) return (bodies[this.anchor].giant?2:.002)*this.speed
+    if(this.site) return (bodies[this.anchor].giant?2:.002*clamp(radius(this.anchor)/400,.2,1))*this.speed
     return Math.max(.002,Math.min(...targets.map(id=>{
       const p=this.center(f,id).applyMatrix3(f.rotation[id].clone().transpose())
       return coordinates(id,p).height

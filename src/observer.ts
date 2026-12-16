@@ -12,14 +12,36 @@ export function localAxes(lat: number, lon: number) {
   return { up, east, north: up.clone().cross(east) }
 }
 
-export function fixed({ lat, lon, height }: Site, equator=a, polar=b) {
+export function fixed({ lat, lon, height }: Site, equator=a, polar=b, middle=equator) {
+  if(middle!==equator){
+    const n=localAxes(lat,lon).up
+    const p=n.clone().multiply(new Vector3(equator**2,middle**2,polar**2))
+    return p.divideScalar(Math.sqrt(p.dot(n))).addScaledVector(n,height)
+  }
   const e2=1-(polar/equator)**2
   const n = equator / Math.sqrt(1 - e2 * Math.sin(lat) ** 2)
   return localAxes(lat, lon).up.multiply(new Vector3(n + height, n + height, n * (1 - e2) + height))
 }
 
 // Project height along the ellipsoid normal to avoid division by cos(lat) at poles.
-export function geodetic({ x, y, z }: Vector3, equator=a, polar=b): Site {
+export function geodetic({ x, y, z }: Vector3, equator=a, polar=b, middle=equator): Site {
+  // Solve for the foot of the normal on a triaxial ellipsoid. The signed
+  // multiplier is zero on the surface and positive outside the body.
+  if(middle!==equator){
+    const axes=new Vector3(equator**2,middle**2,polar**2)
+    const p=new Vector3(x,y,z)
+    let lambda=Math.max(0,polar*(p.length()-equator))
+    const n=new Vector3()
+    for(let i=0;i<20;i++){
+      const denom=axes.clone().addScalar(lambda)
+      n.copy(p).divide(denom)
+      const terms=n.clone().multiply(n).multiply(axes)
+      const error=terms.x+terms.y+terms.z-1
+      if(Math.abs(error)<1e-13)break
+      lambda=Math.max(-.999999*polar**2,lambda+error/(2*terms.dot(new Vector3(1,1,1).divide(denom))))
+    }
+    return {lat:Math.atan2(n.z,Math.hypot(n.x,n.y)),lon:Math.atan2(n.y,n.x),height:lambda*n.length()}
+  }
   const e2=1-(polar/equator)**2
   const p = Math.hypot(x, y)
   let lat = Math.atan2(z, p * (1 - e2))

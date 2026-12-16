@@ -58,7 +58,7 @@ void main(){
       // Dust reddens the sky while the forward lobe near the Sun stays blue.
       scatter=mix(vec3(.52,.19,.072),vec3(.13,.35,.72),pow(max(0.,mu),48.))
         *smoothstep(-.18,.15,elevation)*airBlend;
-    }else if(body==4){
+    }else if(body==4 || body==606){
       transmission*=1.-airBlend;
       scatter=vec3(.83,.43,.11)*(.14+.85*day)*airBlend;
     }else if(body>=6){

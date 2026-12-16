@@ -58,7 +58,7 @@ try{
   await open('Earth')
   await click('[data-panel=search]')
   await shot('catalog')
-  const ids=await page.locator('[data-body]').evaluateAll(nodes=>nodes.map(n=>n.dataset.body))
+  const ids=await page.locator('#results div:not(.satellite) [data-body]').evaluateAll(nodes=>nodes.map(n=>n.dataset.body))
   assert.equal(ids.length,11)
   if(!process.env.QUICK){
     for(const [index,id] of ids.entries()){

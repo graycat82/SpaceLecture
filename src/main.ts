@@ -1,3 +1,4 @@
+import { orbits } from './orbits'
 import { snapshot } from './ephemeris'
 import { SimulationClock, wallTime } from './time'
 import { createView } from './view'
@@ -23,6 +24,7 @@ async function start() {
     return { key: key as keyof typeof labels, value }
   })
 
+  await orbits.prepare(Date.now())
   const clock = new SimulationClock(Date.now(), performance.now())
   const eye = 0.0017
   const km = (value: number) => Math.round(value).toLocaleString('ko-KR')

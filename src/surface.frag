@@ -3,25 +3,9 @@ varying vec2 mapUV;
 varying vec3 normalEye;
 varying vec3 toEye;
 uniform sampler2D surface, nightMap, cloudsMap, oceanMap;
-uniform vec3 sunlight, localLight, planetAxis, satellites[4];
+uniform vec3 sunlight, localLight, planetAxis;
 uniform float wind;
 
-// Shadow cones cast by the four Galilean satellites. A finite solar disc
-// softens each edge; moon positions are Jupiter-relative J2000 vectors.
-float jovianShadow(){
-  float radii[4]=float[4](.02548,.02183,.03685,.03372);
-  float shade=0.;
-  for(int i=0;i<4;i++){
-    vec3 m=satellites[i]-offsetEye;
-    float z=dot(m,sunlight);
-    if(z>0.){
-      float blur=z*sourceSize/length(sourcePos);
-      float d=length(m-z*sunlight);
-      shade=max(shade,1.-smoothstep(radii[i]-blur,radii[i]+blur,d));
-    }
-  }
-  return shade;
-}
 uniform float exposure, drift;
 uniform bool air, clouds, shadow, grid, equator;
 uniform int body;
@@ -32,6 +16,7 @@ void main(){
   float incidence = dot(n,sunlight);
   float day = max(incidence,0.);
   vec3 base = texture2D(surface,mapUV).rgb;
+  if(body>=400)base=moonColor(body,mapUV,surface);
   float blocked=body==2?0.:obscuration(offsetEye);
   vec3 color;
   if(body==0){
@@ -68,7 +53,6 @@ void main(){
     if(body==6){
       float jet=sin(41.*mapUV.y)*.014+sin(103.*mapUV.y)*.005;
       base=texture2D(surface,mapUV+vec2(jet*sin(wind*.72),0.)).rgb;
-      blocked=jovianShadow();
     }
     if(body==9)base=mix(vec3(.13,.37,.44),base,.28);
     if(body==10){
@@ -78,6 +62,10 @@ void main(){
     }
     float trans=ringTransmission(body,offsetEye,sunlight,planetAxis);
     color=base*(.012+1.68*pow(day,.73)*trans*(1.-.96*blocked));
+    if(body==606 && air){
+      color=mix(color,vec3(.82,.43,.13)*(.013+day*1.4)*(1.-blocked),.9);
+      color+=vec3(.26,.42,.53)*pow(1.-facing,5.)*smoothstep(-.18,.25,incidence);
+    }
     if(air && body>=4 && body<=9){
       vec3 haze=body==5?vec3(.52,.17,.05):body>=8?vec3(.21,.54,.72):vec3(.66,.54,.35);
       color+=haze*pow(max(0.,1.-facing),3.)*smoothstep(-.12,.32,incidence)*.43;

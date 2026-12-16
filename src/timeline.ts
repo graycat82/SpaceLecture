@@ -1,6 +1,7 @@
 import { END, START, shift, SimulationClock, utcTime, wallTime, type Zone, type steps } from './time'
 import { localSun, solarHour, type Frame, type Navigation } from './navigation'
-import { findEvent, hasCompanion, observe, rad } from './observation'
+import { bodies, spinSign, type SceneTarget } from './display'
+import { findEvent, marsTransit, companionsOf, observe, rad } from './observation'
 import type { Site } from './observer'
 export { crossing } from './observation'
 
@@ -83,6 +84,8 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     if(document.hidden) {resume=!paused;playback(true)}
     else if(resume){playback(false);notify('백그라운드 동안 시계를 정지했습니다.')}
   })
+  let lastWorld:SceneTarget|undefined
+  const watched=()=>watch.selectedOptions[0]?.dataset.id as SceneTarget|undefined
   const watch=get<HTMLSelectElement>('watch')
   const criterion=get<HTMLSelectElement>('criterion')
   const readings=get('readings')
@@ -91,6 +94,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   playback(stopped)
   return {
     toggle,
+    watched,
     takeEdit() {
       const changed=edited
       edited=false
@@ -111,15 +115,24 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       local.hidden=!site || !get<HTMLInputElement>('showSolar').checked
       get('observatory').hidden=!site
       if(!site || nav.anchor==='Sun') return
-      watch.options[1].disabled=!hasCompanion(nav.anchor)
-      if(watch.options[1].disabled)watch.value='Sun'
-      const secondary=watch.value==='other', upper=criterion.value==='upper'
+      if(lastWorld!==nav.anchor){
+        lastWorld=nav.anchor
+        watch.replaceChildren(new Option('태양','Sun'))
+        const group=companionsOf(nav.anchor)
+        watch.hidden=!group.length
+        for(const id of group){
+          const option=new Option(bodies[id].name,group.length===1?'other':id)
+          option.dataset.id=id
+          watch.add(option)
+        }
+      }
+      const secondary=watched(), upper=criterion.value==='upper'
+      get('transit').hidden=nav.anchor!=='Mars'||!secondary
       const key=[frame.ms,site.lat,site.lon,site.height,nav.anchor,secondary,upper].join('/')
       if(!get('timeline').hidden && key!==lastReading){
         lastReading=key
         const earth=nav.anchor==='Earth'
-        watch.options[1].text=earth?'달':nav.anchor==='Moon'?'지구':'위성 미지원'
-        const {sun,other,mask,normal,incidence,direct}=observe(frame,nav.anchor,site)
+        const {sun,other,mask,normal,incidence,direct}=observe(frame,nav.anchor,site,secondary)
         const target=secondary?other:sun
         const rows=[
           ['중심 고도 · 방위각',angle(target.altitude)+' / '+angle(target.azimuth)],
@@ -132,12 +145,21 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
         get('basis').textContent=(upper?'상단 · 시반경과 높이'+(earth?', 표준 굴절 반영':' 반영'):'중심 · 수학적 지평선 기준')+
           '. 고도는 굴절 전, 방위각은 북쪽부터 동쪽으로 잽니다. 지형과 직달광의 대기 감쇠는 제외합니다.'
       }
-      const n=Math.floor(solarHour(localSun(frame,nav.anchor),site.lon,['Venus','Uranus'].includes(nav.anchor)?-1:1)*3600)
+      const n=Math.floor(solarHour(localSun(frame,nav.anchor),site.lon,spinSign(nav.anchor))*3600)
       local.textContent='현지 태양시 '+new Date(n*1000).toISOString().slice(11,19)
+    },
+    transit(nav:Navigation){
+      const id=watched()
+      if(!nav.site || nav.anchor!=='Mars' || (id!=='Phobos'&&id!=='Deimos'))return
+      const ms=marsTransit(current(),nav.site,id)
+      if(ms===undefined){notify('다음 3일의 지원 구간에 보이는 통과가 없습니다.');return}
+      seek(ms)
+      notify(bodies[id].name+' 태양면 통과 시작 · 실제 속도로 관측하세요.')
+      return ms
     },
     find(nav: Navigation,sign:1|-1) {
       if(!nav.site || nav.anchor==='Sun') return
-      const result=findEvent(current(),sign,nav.anchor,nav.site,watch.value==='other',criterion.value==='upper')
+      const result=findEvent(current(),sign,nav.anchor,nav.site,!!watched(),criterion.value==='upper',watched())
       notify(result.message)
       if(result.ms!==undefined)seek(result.ms)
       return result.ms

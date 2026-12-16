@@ -1,6 +1,6 @@
 import { KM_PER_AU, GeoVector, Body } from 'astronomy-engine'
 import { Vector3 } from 'three'
-import { bodies, type Target } from './display'
+import { bodies, catalog, parentOf, isSatellite, type SceneTarget as Target } from './display'
 import { snapshot } from './ephemeris'
 import { surfacePoint, type Frame } from './navigation'
 import { localAxes, type Site } from './observer'
@@ -8,8 +8,11 @@ import { END, START } from './time'
 
 export type World = Exclude<Target,'Sun'>
 export const rad = Math.PI/180
-export const hasCompanion=(world:World)=>world==='Earth'||world==='Moon'
-export const companion = (world:World) => world==='Earth'?'Moon':'Earth'
+const companions=new Map<Target,Target[]>(catalog.map(id=>[id,parentOf(id)==='Sun'
+  ? catalog.filter(m=>id!=='Sun' && parentOf(m)===id) : [parentOf(id)]]))
+export const companionsOf=(world:Target)=>companions.get(world)!
+export const hasCompanion=(world:World)=>companionsOf(world).length>0
+export const companion=(world:World)=>companionsOf(world)[0]
 export const flux = (km:number) => 1361*(KM_PER_AU/km)**2
 const clamp = (x:number) => Math.max(-1,Math.min(1,x))
 
@@ -38,25 +41,19 @@ export function apparentSun(frame:Frame) {
   return new Vector3(p.x,p.y,p.z).multiplyScalar(KM_PER_AU).add(frame.centers.Earth)
 }
 
-// Galilean satellites in km. Take the strongest overlapping shadow;
-// simultaneous overlapping transits are not resolved as a union.
-export const jovian={Io:1821.6,Europa:1560.8,Ganymede:2634.1,Callisto:2410.3}
-export const galileans=Object.keys(jovian) as (keyof typeof jovian)[]
-
+// Use the strongest mask where several projected discs overlap.
 export function solarMask(frame:Frame,world:World,offset=new Vector3()){
   const eye=frame.centers[world].clone().add(offset)
   const sun=apparentSun(frame).sub(eye)
-  if(world==='Jupiter'){
-    return galileans.map(id=>eclipse(sun,frame.centers[id].clone().sub(eye),jovian[id]))
+  if(hasCompanion(world)){
+    return companionsOf(world).map(id=>eclipse(sun,frame.centers[id].clone().sub(eye),bodies[id].radius))
       .reduce((a,b)=>a.fraction>=b.fraction?a:b)
   }
-  const other=companion(world)
-  if(hasCompanion(world))return eclipse(sun,frame.centers[other].clone().sub(eye),bodies[other].radius)
   return {kind:'미지원',fraction:0,solar:Math.asin(bodies.Sun.radius/sun.length()),other:0,separation:Math.PI}
 }
 
 // Topocentric airless directions in a body-fixed east/north/up basis.
-export function observe(frame:Frame,world:World,site:Site) {
+export function observe(frame:Frame,world:World,site:Site,selected=companion(world)) {
   const axes=localAxes(site.lat,site.lon)
   const origin=surfacePoint(world,site)
   const inv=frame.rotation[world].clone().transpose()
@@ -67,7 +64,7 @@ export function observe(frame:Frame,world:World,site:Site) {
     return {vector,altitude,azimuth,radius:Math.asin(bodies[id].radius/vector.length())}
   }
   const sun=horizontal('Sun')
-  const other=hasCompanion(world)?horizontal(companion(world)):sun
+  const other=hasCompanion(world)?horizontal(selected):sun
   const mask=solarMask(frame,world,origin.applyMatrix3(frame.rotation[world]))
   const normal=flux(sun.vector.length())
   const incidence=Math.PI/2-sun.altitude
@@ -111,30 +108,60 @@ export function crossing(start:number,stop:number,step:number,height:(ms:number)
 
 type EventResult = {message:string} & ({ms:number;rising:boolean}|{ms?:undefined;rising?:undefined})
 
-export function findEvent(ms:number, direction:1|-1, world:World, site:Site, secondary:boolean, upper:boolean):EventResult {
+export function findEvent(ms:number, direction:1|-1, world:World, site:Site, secondary:boolean, upper:boolean, selected=companion(world)):EventResult {
   const hour=3600000
   if(secondary && !hasCompanion(world))return {message:'위성 자료 미지원'}
   // Search at least one local solar day. Mercury can reverse near perihelion.
-  const days={Mercury:180,Venus:120,Earth:2,Moon:35,Mars:3,Jupiter:1,Saturn:1,Uranus:2,Neptune:2,Pluto:8}[world]
+  const days=secondary && selected==='Deimos'?6:isSatellite(world)?(world==='Nereid'?1:Math.ceil(1.2*bodies[world].period)):
+    {Mercury:180,Venus:120,Earth:2,Moon:35,Mars:3,Jupiter:1,Saturn:1,Uranus:2,Neptune:2,Pluto:8}[world]
   const span=days*24*hour
   const end=Math.min(END-1,Math.max(START,ms+direction*span))
   const start=ms+direction*1000
   if((end-start)*direction<=0) return {message:'자료 범위 밖'}
   const height=(t:number)=>{
-    const view=observe(snapshot(t),world,site)
+    const view=observe(snapshot(t),world,site,selected)
     const target=secondary?view.other:view.sun
     return target.altitude+(upper?correction(world,site.height,target.radius):0)
   }
   // Conservative altitude rates in rad/ms, including the diurnal motion.
   const earth=world==='Earth'
-  const step=Math.min(6*hour,span/288)
-  const event=crossing(start,end,step,height,Math.PI*6/span)
+  const period=secondary && isSatellite(selected)?bodies[selected].period*24*hour:span
+  const cycle=Math.min(period,span)
+  const step=Math.min(6*hour,cycle/288)
+  const event=crossing(start,end,step,height,Math.PI*12/cycle)
   if(event){
-    const labels=secondary?(earth?['월출','월몰']:['지구가 뜨는 시각','지구가 지는 시각']):['일출','일몰']
+    const labels=secondary?(earth?['월출','월몰']:[bodies[selected].name+' 떠오름',bodies[selected].name+' 저묾']):['일출','일몰']
     return {...event,message:labels[event.rising?0:1]}
   }
   if(Math.abs(end-ms)<span) return {message:'자료 범위 부족 · 1900~2100 UTC'}
   if(world==='Earth' && !secondary && Math.abs(site.lat)>65*rad)
     return {message:height(start)>0?'백야 · 48시간 동안 해가 지지 않습니다.':'극야 · 48시간 동안 해가 뜨지 않습니다.'}
   return {message:(earth?'48시간':days+'일')+' 내 지평선 통과 없음'}
+}
+
+// Search disc contacts independently of the display cadence. A conservative
+// angular speed bound permits long steps away from conjunction, subsecond
+// steps at contact. Only retain events above the local horizon.
+export function marsTransit(ms:number,site:Site,id:'Phobos'|'Deimos'){
+  const stop=Math.min(END-1,ms+3*86400000)
+  function margin(t:number){
+    const {sun,other}=observe(snapshot(t),'Mars',site,id)
+    return Math.min(sun.altitude,sun.radius+other.radius-sun.vector.angleTo(other.vector))
+  }
+  let left=ms, a=margin(ms)
+  while(left<stop){
+    const right=Math.min(stop,left+Math.max(100,Math.min(900000,Math.floor(Math.abs(a)/.0000006))))
+    const b=margin(right)
+    if(a<0 && b>=0){
+      let lo=left,hi=right
+      while(hi-lo>50){
+        const mid=Math.floor((lo+hi)/2)
+        if(margin(mid)<0)lo=mid
+        else hi=mid
+      }
+      return hi
+    }
+    a=b
+    left=right
+  }
 }

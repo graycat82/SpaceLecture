@@ -8,6 +8,7 @@
     "test": "vitest run --pool=threads --disableConsoleIntercept",
     "preview": "vite preview",
     "verify:browser": "node scripts/browser.mjs",
+    "verify:satellites": "node scripts/satellites.mjs",
     "verify:scene": "node scripts/scene.mjs",
     "verify:planets": "node scripts/planets.mjs",
     "verify:observation": "node scripts/observation.mjs",

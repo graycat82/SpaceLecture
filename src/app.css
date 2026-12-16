@@ -120,7 +120,10 @@ option { background:#101b29 }
 #search p { margin:0; font-size:12px }
 #results button[data-body] { display:grid; grid-template-columns:auto 1fr; gap:0 7px; text-align:left; height:52px }
 #results button[data-body]:before { display:none }
-#results button[data-body=Moon] { padding-left:21px }
+#results button[data-body=Moon], #results .satellite button[data-body] {
+  padding-left:15px; border-left:1px solid #89c4ee45; color:#cee5fc
+}
+canvas[aria-busy=true] { opacity:.55; cursor:progress }
 #results span { color:#93c8ec; font-size:11px }
 #results span:last-child { grid-column:1/-1; color:#b5c1d0; font-size:12px }
 #hint { pointer-events:none }
