@@ -1,3 +1,4 @@
+varying vec3 offsetEye;
 varying vec2 mapUV;
 varying vec3 normalEye;
 varying vec3 toEye;
@@ -13,6 +14,7 @@ void main(){
   float incidence = dot(n,sunlight);
   float day = max(incidence,0.);
   vec3 base = texture2D(surface,mapUV).rgb;
+  float blocked=body==2?0.:obscuration(offsetEye);
   vec3 color;
   if(body==0){
     // Approximate light transport at orbital distances, including the twilight band.
@@ -38,9 +40,11 @@ void main(){
       color += vec3(.026,.23,.64) * (rim*1.35 + .037) * (.04+.96*dusk);
       color += vec3(.43,.105,.016)*exp(-abs(incidence+.035)*24.)*(.045+rim);
     }
+    color*=irradiance*(1.-.975*blocked);
   }else if(body==1){
     // A lunar regolith approximation preserves the bright limb at full phase.
-    color = base * (.036 + 1.7*day/(day+facing+.06) + .65*day);
+    color=base*(.003+irradiance*(1.-blocked)*(1.7*day/(day+facing+.06)+.65*day)
+      +lunarLight(n,blocked,day));
   }else{
     float granule = texture2D(surface,mapUV*vec2(7.,5.)).r;
     float brightness = (.34+.66*facing)*(.44+.9*base.r+.18*granule);

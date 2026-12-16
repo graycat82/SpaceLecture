@@ -4,7 +4,7 @@ uniform bool stars, galaxy, figures, air, ecliptic;
 uniform float radiusSin, exposure;
 uniform vec3 center, light;
 uniform vec3 solarDirection, zenith;
-uniform float solarRadius, airBlend;
+uniform float solarRadius, airBlend, visibility;
 uniform int body;
 const float PI = 3.14159265;
 void main(){
@@ -24,23 +24,39 @@ void main(){
   if(dot(ray,solarDirection)>0.){
     vec3 radialSun=ray-solarDirection*dot(ray,solarDirection);
     float d=max(0.,length(radialSun)/solarRadius-1.);
-    float angle = atan(radial.y,radial.x);
+    float angle = atan(radialSun.y,radialSun.x);
     float corona = .68*exp(-d*23.)+.075*exp(-d*6.)+.005*exp(-d*2.);
     corona *= .95+.055*sin(angle*17.)+.04*cos(angle*49.);
-    color += vec3(1.,.42,.095)*corona;
+    float streamers=pow(abs(sin(7.*angle+.22*sin(angle*21.))),6.);
+    corona+=(1.-visibility)*(.22+.11*streamers)*exp(-d*1.9);
+    color += mix(vec3(.84,.93,1.),vec3(1.,.42,.095),visibility)*corona;
   }
   if(body==0 && air && dot(ray,center)>0.){
     float day = smoothstep(-.24,.26,dot(normalize(radial),light)+dot(-center,light)*radiusSin);
     color += (1.-airBlend)*vec3(.065,.38,.95)*(.024+.976*day)*(.62*exp(-d*166.)+.095*exp(-d*34.));
   }
-  // Preview sky for surface orientation. Detailed scattering belongs to phase 4.
-  float elevation=dot(zenith,solarDirection);
-  float daylight=smoothstep(-.16,.18,elevation);
-  float horizon=exp(-max(0.,dot(ray,zenith))*5.);
-  vec3 blue=mix(vec3(.035,.22,.64),vec3(.55,.84,1.),horizon);
-  float dusk=exp(-abs(elevation)*12.)*horizon;
-  color=mix(color,blue,daylight*airBlend*.97);
-  color+=airBlend*(vec3(1.,.25,.048)*dusk+vec3(.8,.52,.23)*daylight*pow(max(0.,dot(ray,solarDirection)),240.));
+  // Single-scattering approximation. Slant path grows at the horizon;
+  // Rayleigh and forward Mie phases scatter the attenuated solar spectrum.
+  if(airBlend>0.0001){
+    float elevation=dot(zenith,solarDirection);
+    float mu=clamp(dot(ray,solarDirection),-1.,1.);
+    float h=max(0.,dot(ray,zenith));
+    float path=1./sqrt(h*h+.003);
+    float sunlight=1./sqrt(pow(max(elevation,0.),2.)+.001);
+    vec3 beta=vec3(.045,.104,.245);
+    vec3 absorption=vec3(.012,.019,.003);
+    vec3 transmission=exp(-(beta+absorption+.023)*path*airBlend);
+    vec3 incident=exp(-(beta+absorption+.018)*sunlight*.53);
+    float mie=.36/pow(1.64-1.6*mu,1.5);
+    float rayleigh=.75*(1.+mu*mu);
+    float day=smoothstep(-.115,.08,elevation);
+    vec3 scatter=(1.-transmission)*incident*(rayleigh+.095*mie)*day;
+    float dusk=exp(-abs(elevation+.027)*19.)*exp(-h*5.);
+    scatter+=vec3(.96,.205,.035)*dusk*(.14+.86*pow(max(mu,0.),5.))*airBlend;
+    scatter+=vec3(.022,.068,.22)*exp(-abs(elevation)*13.)*airBlend;
+    float lit=.009+.991*visibility;
+    color=color*transmission*(1.-.995*day*airBlend*lit)+scatter*lit;
+  }
   gl_FragColor = vec4(1.-exp(-color*exposure),1.);
   #include <colorspace_fragment>
 }

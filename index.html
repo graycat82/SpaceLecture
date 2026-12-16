@@ -51,7 +51,18 @@
         </select><button data-step="1">+</button></div>
       <input type="range" min="-60" max="60" value="0" id="scrub" aria-label="시간 탐색">
       <p>날짜나 단위 위에서 휠을 돌리거나 눈금을 드래그하세요. 월말은 대상 월의 말일까지 이동합니다. 다른 탭에 머무는 동안은 일시정지합니다.</p>
-      <button id="event" hidden>태양 중심의 지평선 통과 찾기</button>
+      <div id="observatory" hidden>
+        <h3>표면 관측</h3>
+        <div class="row">
+          <select id="watch" aria-label="관측 천체"><option value="Sun">태양</option><option value="other">달</option></select>
+          <select id="criterion" aria-label="출몰 기준"><option value="upper">상단 출몰</option><option value="center">중심 통과</option></select>
+          <button id="aim">바라보기</button>
+        </div>
+        <div class="row"><button id="previous">이전 출몰</button><button id="event">다음 출몰</button></div>
+        <label><input type="checkbox" id="scope">망원 시야 · 3°</label>
+        <dl id="readings"></dl>
+        <p id="basis"></p>
+      </div>
     </section>
     <div id="selection">
       <div id="name"><small></small><h1></h1></div>

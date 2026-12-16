@@ -33,6 +33,7 @@ void main(){
   vec3 n=normalize(p*vec3(1.,1.,polar));
   vec2 uv=vec2(.5+atan(p.y,p.x)/(2.*PI),.5+asin(clamp(p.z,-1.,1.))/PI);
   float sun=dot(n,localLight);
+  float blocked=obscuration(p/vec3(1.,1.,polar));
   vec3 base=textureLod(surface,uv,0.).rgb;
   float meters=distance*(body==0?6378136.:1737400.);
   // Fine local grain helps judge motion when the global map covers a single texel.
@@ -56,6 +57,8 @@ void main(){
     float haze=(1.-exp(-meters/3800.))*airBlend;
     color=mix(color,vec3(.4,.61,.8)*smoothstep(-.16,.2,sun),haze*.87);
   }
+  color*=irradiance*(1.-.98*blocked);
+  if(body==1)color+=base*lunarLight(n,blocked,max(0.,sun));
   gl_FragColor=vec4(1.-exp(-color*exposure),1.);
   #include <colorspace_fragment>
 }

@@ -91,7 +91,16 @@ option { background:#101b29 }
 #site label { justify-content:space-between; margin:8px 0 }
 #site input,#unit { padding:7px; border-radius:6px; border:var(--line); background:#111f30; width:65% }
 #timeline .row button { flex:1 }
-#timeline input { width:100%; margin:18px 0 0 }
+#timeline:has(#observatory:not([hidden])) { width:350px }
+#observatory { border-top:var(--line); margin-top:14px }
+#observatory h3 { margin:12px 0 6px; color:#fed592 }
+#observatory select { background:#111f30; border:var(--line); border-radius:9px; padding:8px }
+#observatory button { height:36px; padding:0 8px }
+#readings { row-gap:4px; font-size:13px; margin-bottom:5px }
+#readings dd { color:#b5e8ff }
+#timeline:has(#observatory:not([hidden])) > p { display:none }
+#basis { margin:6px 0 0; font-size:12px; line-height:1.55 }
+#timeline #scrub { width:100%; margin:18px 0 0 }
 #clock #reverse[aria-pressed=true],#land,#return { background:#29536b }
 #clock #custom { width:85px }
 #solar,#fast { position:absolute; left:50%; transform:translateX(-50%); background:var(--glass); border:var(--line); border-radius:10px; padding:4px 10px; font-size:13px; white-space:nowrap }

@@ -1,33 +1,13 @@
 import { END, START, shift, SimulationClock, utcTime, wallTime, type Zone, type steps } from './time'
 import { localSun, solarHour, type Frame, type Navigation } from './navigation'
-import { snapshot } from './ephemeris'
-import { localAxes, type Site } from './observer'
+import { findEvent, observe, rad } from './observation'
+import type { Site } from './observer'
+export { crossing } from './observation'
 
-// Bracket crossings in simulation time, even if playback skips an entire day.
-export function crossing(start: number, stop: number, step: number, height: (ms:number)=>number) {
-  const direction=Math.sign(stop-start)
-  let left=start, before=height(left)
-  while (direction*(stop-left)>0) {
-    let right=left+direction*Math.min(step,Math.abs(stop-left))
-    const after=height(right)
-    if((before<0)!==(after<0)) {
-      while(Math.abs(right-left)>500) {
-        const mid=Math.round((left+right)/2)
-        if ((height(mid)<0)===(before<0)) left=mid
-        else right=mid
-      }
-      return { ms:right, rising:direction*(after-before)>0 }
-    }
-    left=right
-    before=after
-  }
-}
-
-export function solarCrossing(ms:number, direction:number, id:'Earth'|'Moon', site: Site) {
-  const up=localAxes(site.lat,site.lon).up
-  const hours=id==='Earth'?48:840
-  const end=Math.min(END-1,Math.max(START,ms+direction*hours*3600000))
-  return crossing(ms,end,id==='Earth'?600000:7200000,t=>localSun(snapshot(t),id).dot(up))
+// Keep the geometric-centre shortcut on the same solver as the panel.
+export function solarCrossing(ms:number,direction:1|-1,id:'Earth'|'Moon',site:Site){
+  const event=findEvent(ms,direction,id,site,false,false)
+  if(event.ms!==undefined)return {ms:event.ms,rising:event.rising}
 }
 
 export function timeline(initial:number, stopped:boolean, notify:(s:string)=>void) {
@@ -103,6 +83,11 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     if(document.hidden) {resume=!paused;playback(true)}
     else if(resume){playback(false);notify('백그라운드 동안 시계를 정지했습니다.')}
   })
+  const watch=get<HTMLSelectElement>('watch')
+  const criterion=get<HTMLSelectElement>('criterion')
+  const readings=get('readings')
+  let lastReading=''
+  const angle=(x:number)=>(x/rad).toFixed(2)+'°'
   playback(stopped)
   return {
     toggle,
@@ -124,16 +109,36 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       const local=get('solar')
       const site=nav.site
       local.hidden=!site || !get<HTMLInputElement>('showSolar').checked
+      get('observatory').hidden=!site
       if(!site || nav.anchor==='Sun') return
+      const secondary=watch.value==='other', upper=criterion.value==='upper'
+      const key=[frame.ms,site.lat,site.lon,site.height,nav.anchor,secondary,upper].join('/')
+      if(!get('timeline').hidden && key!==lastReading){
+        lastReading=key
+        const earth=nav.anchor==='Earth'
+        watch.options[1].text=earth?'달':'지구'
+        const {sun,other,mask,normal,incidence,direct}=observe(frame,nav.anchor,site)
+        const target=secondary?other:sun
+        const rows=[
+          ['중심 고도 · 방위각',angle(target.altitude)+' / '+angle(target.azimuth)],
+          ['태양 입사각',angle(incidence)],
+          ['광선에 수직 · 차폐 전',normal.toFixed(1)+' W/m²'],
+          ['수평면 직달광',direct.toFixed(1)+' W/m²'],
+          ['태양 가림',sun.altitude < -sun.radius?'지평선 아래':mask.kind+' · '+(100*mask.fraction).toFixed(3)+'%'],
+        ]
+        readings.innerHTML=rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')
+        get('basis').textContent=(upper?'상단 · 시반경과 높이'+(earth?', 표준 굴절 반영':' 반영'):'중심 · 수학적 지평선 기준')+
+          '. 고도는 굴절 전, 방위각은 북쪽부터 동쪽으로 잽니다. 지형과 직달광의 대기 감쇠는 제외합니다.'
+      }
       const n=Math.floor(solarHour(localSun(frame,nav.anchor),site.lon)*3600)
       local.textContent='현지 태양시 '+new Date(n*1000).toISOString().slice(11,19)
     },
-    find(nav: Navigation) {
+    find(nav: Navigation,sign:1|-1) {
       if(!nav.site || nav.anchor==='Sun') return
-      const event=solarCrossing(current(),direction,nav.anchor,nav.site)
-      if(event) {seek(event.ms); notify('태양 중심 · '+(event.rising?'지평선 상승':'지평선 하강'))}
-      else notify('탐색 구간 내 지평선 통과가 없습니다.')
-      return event
+      const result=findEvent(current(),sign,nav.anchor,nav.site,watch.value==='other',criterion.value==='upper')
+      notify(result.message)
+      if(result.ms!==undefined)seek(result.ms)
+      return result.ms
     },
   }
 }

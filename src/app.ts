@@ -2,6 +2,7 @@ import { snapshot } from './ephemeris'
 import { bodies, keys, options, persist, settings, type Target } from './display'
 import { createScene } from './scene'
 import { utcTime } from './time'
+import { companion, observe, refraction } from './observation'
 import { timeline } from './timeline'
 import { Navigation, targets } from './navigation'
 import './app.css'
@@ -78,7 +79,7 @@ async function start() {
   const requested=params.get('body')
   const initialTarget=requested==='Moon'||requested==='Sun'?requested:'Earth'
   const angle=params.has('angle')?Number(params.get('angle'))||0:undefined
-  const nav=new Navigation(frame,initialTarget,angle,Math.max(1.35,Math.min(90,Number(params.get('range'))||4)))
+  const nav=new Navigation(frame,initialTarget,angle,Math.max(1.06,Math.min(90,Number(params.get('range'))||4)))
   await scene.prepare(initialTarget)
   let revision=0
   const held=new Set<string>()
@@ -106,13 +107,25 @@ async function start() {
   el('#center').onclick=()=>action(nav.selected,'fly')
   el('#cancel').onclick=cancel
   el('#land').onclick=()=>{nav.land(frame);canvas.focus()}
+  const scope=el<HTMLInputElement>('#scope')
   el('#return').onclick=()=>{nav.leave();canvas.focus()}
-  el('#event').onclick=()=>{
-    const event=time.find(nav)
-    if(event)nav.faceSun(snapshot(event.ms))
+  function aim(sign?:1|-1){
+    if(!nav.site || nav.anchor==='Sun')return
+    const ms=sign?time.find(nav,sign):frame.ms
+    if(ms===undefined)return
+    const view=observe(snapshot(ms),nav.anchor,nav.site)
+    const other=el<HTMLSelectElement>('#watch').value==='other'
+    const target=other?view.other:view.sun
+    scene.prepare(other?companion(nav.anchor):'Sun')?.catch(()=>notify('천체 지도를 불러오지 못했습니다.'))
+    if(sign)scope.checked=false
+    const bend=nav.anchor==='Earth' && values.air?refraction(nav.site.height,target.altitude):0
+    nav.face(target.azimuth,target.altitude+(sign ? .03 : bend))
     panel()
     canvas.focus()
   }
+  el('#aim').onclick=()=>aim()
+  el('#event').onclick=()=>aim(1)
+  el('#previous').onclick=()=>aim(-1)
   const form=el<HTMLFormElement>('#site')
   form.onsubmit=e=>{
     e.preventDefault()
@@ -227,7 +240,8 @@ async function start() {
     const ms=time.at(now)
     if(ms!==frame.ms)frame=snapshot(ms)
     nav.update(frame,dt,held,time.takeEdit())
-    const {height,phase,marker}=scene.draw(frame,nav,values,!ui.hidden&&!ui.classList.contains('minimal'),dt,params.has('fixed'))
+    if(!nav.site && scope.checked)scope.checked=false
+    const {height,phase,marker}=scene.draw(frame,nav,values,!ui.hidden&&!ui.classList.contains('minimal'),dt,params.has('fixed'),scope.checked)
     const pin=el('#pin')
     pin.hidden=!marker || marker.z>1 || marker.z< -1
     if(marker && !pin.hidden) {
@@ -262,7 +276,7 @@ async function start() {
       el('dl').innerHTML='<dt>반지름</dt><dd>'+km(body.radius)+'</dd><dt>중심 거리</dt><dd>'+km(nav.center(frame,id).length())+'</dd>'
       form.hidden=id==='Sun'||id!==nav.anchor||!!nav.site||!!nav.flight
       el('#land').hidden=!nav.pin
-      el('#return').hidden=el('#event').hidden=!nav.site
+      el('#return').hidden=!nav.site
       el('#cancel').hidden=!(nav.flight||nav.tracking||nav.pin)
     }
     requestAnimationFrame(draw)

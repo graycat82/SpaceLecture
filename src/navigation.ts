@@ -97,14 +97,12 @@ export class Navigation {
     this.tracking = this.earthView = false
   }
 
-  // Look along the Sun's azimuth at the event, retaining the local horizon.
-  faceSun(f: Frame) {
+  // Aim in the local horizon frame after a time change.
+  face(azimuth:number,altitude:number){
     if(!this.site)return
     this.cancel()
-    const axes=localAxes(this.site.lat,this.site.lon)
-    const sun=localSun(f,this.anchor)
-    this.yaw=Math.atan2(sun.dot(axes.east),sun.dot(axes.north))
-    this.pitch=.03
+    this.yaw=azimuth
+    this.pitch=clamp(altitude,-Math.PI/2+.0001,Math.PI/2-.0001)
   }
 
   focus(f: Frame,id: Target,track: boolean) {

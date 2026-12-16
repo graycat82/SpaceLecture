@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "verify:browser": "node scripts/browser.mjs",
     "verify:scene": "node scripts/scene.mjs",
+    "verify:observation": "node scripts/observation.mjs",
     "verify:navigation": "node scripts/navigation.mjs"
   },
   "dependencies": {

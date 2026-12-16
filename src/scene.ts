@@ -10,6 +10,8 @@ import { positions, snapshot } from './ephemeris'
 import { bodies, type Settings, type Target } from './display'
 import { type Navigation, targets, surfacePoint } from './navigation'
 import { a, b } from './observer'
+import { apparentSun, companion, eclipse, flux, refraction } from './observation'
+import shadowCode from './shadow.glsl?raw'
 import ground from './ground.frag?raw'
 import surface from './surface.frag?raw'
 import sky from './sky.frag?raw'
@@ -71,7 +73,13 @@ export async function createScene(canvas: HTMLCanvasElement) {
     load('2k_earth_specular_map.tif', true), load('starmap_4k.jpg'),
   ])
   const textures: Partial<Record<Target,Texture>> = {Earth:day}
+  // Shared shadow calculation, independent uniforms for each coordinate frame.
+  const lighting=()=>({
+    sourcePos:{value:new Vector3()}, blockerPos:{value:new Vector3()},
+    sourceSize:{value:0}, blockerSize:{value:0}, irradiance:{value:1},
+  })
   const u = {
+    ...lighting(), visibility:{value:1},
     body: { value: 0 }, surface: { value: day }, nightMap: { value: night },
     cloudsMap: { value: cloudsMap }, oceanMap: { value: ocean },
     sky: { value: stars }, patterns: { value: null as Texture | null },
@@ -85,12 +93,14 @@ export async function createScene(canvas: HTMLCanvasElement) {
     stars: { value: true }, galaxy: { value: false }, figures: { value: false },
   }
   const globe = new Mesh(new SphereGeometry(1, 192, 128), new ShaderMaterial({
-    uniforms: u, fragmentShader: surface, vertexShader: `
+    uniforms: u, fragmentShader: shadowCode+surface, vertexShader: `
+      varying vec3 offsetEye;
       varying vec2 mapUV;
       varying vec3 normalEye;
       varying vec3 toEye;
       void main(){
         mapUV=uv;
+        offsetEye=mat3(viewMatrix)*mat3(modelMatrix)*position/length(modelMatrix[0].xyz);
         normalEye=normalMatrix*normal;
         vec4 eye=modelViewMatrix*vec4(position,1.);
         toEye=-eye.xyz;
@@ -114,10 +124,10 @@ export async function createScene(canvas: HTMLCanvasElement) {
   // Render far to near. Compress distance and radius together so angular size
   // survives the journey between the Sun and a metre-high surface observer.
   const models = targets.map((id,index) => {
-    const uniforms = { ...u, body:{value:index}, surface:{value:day},
+    const uniforms = { ...u, ...lighting(), body:{value:index}, surface:{value:day},
       sunlight:{value:new Vector3()}, localLight:{value:new Vector3()} }
     const material = new ShaderMaterial({ uniforms, vertexShader:globe.material.vertexShader,
-      fragmentShader:surface, depthTest:false, depthWrite:true })
+      fragmentShader:shadowCode+surface, depthTest:false, depthWrite:true })
     const mesh = new Mesh(globe.geometry,material)
     scene.add(mesh)
     return {id,mesh,uniforms}
@@ -125,7 +135,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
   const local = { ...u, inverse:{value:new Matrix4()}, origin:{value:new Vector3()},
     c:{value:0}, polar:{value:1}, anchorMeters:{value:new Vector3()} }
   const terrain = new Mesh(background.geometry,new ShaderMaterial({
-    uniforms:local,vertexShader:background.material.vertexShader,fragmentShader:ground,
+    uniforms:local,vertexShader:background.material.vertexShader,fragmentShader:shadowCode+ground,
     side:BackSide,depthTest:false,depthWrite:false,
   }))
   terrain.renderOrder=10
@@ -150,7 +160,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
       .unproject(camera).normalize()
   }
 
-  function draw(frame: Frame, nav: Navigation, settings: Settings, guides: boolean, dt: number, fixedExposure=false) {
+  function draw(frame: Frame, nav: Navigation, settings: Settings, guides: boolean, dt: number, fixedExposure=false, telescope=false) {
     const w=canvas.clientWidth, h=canvas.clientHeight
     const ratio=Math.min(devicePixelRatio,1.5)
     if (canvas.width!==Math.floor(w*ratio) || canvas.height!==Math.floor(h*ratio)) {
@@ -158,10 +168,33 @@ export async function createScene(canvas: HTMLCanvasElement) {
       camera.aspect=w/h
       camera.updateProjectionMatrix()
     }
+    const fov=telescope && nav.site?3:38
+    if(camera.fov!==fov){
+      camera.fov=fov
+      camera.updateProjectionMatrix()
+    }
     camera.quaternion.copy(nav.rotation)
     camera.updateMatrixWorld()
+    const sun=apparentSun(frame)
+    const eye=frame.centers[nav.anchor].clone().add(nav.offset)
+    const solar=sun.clone().sub(eye)
+    const moon=frame.centers.Moon.clone().sub(eye)
+    u.visibility.value=nav.anchor==='Earth'?1-eclipse(solar,moon,bodies.Moon.radius).fraction:1
+    // Bend visible discs towards the zenith near the terrestrial horizon.
+    // Keep the actual shadow geometry and the clock independent of rendering.
+    const up=new Vector3(0,0,1)
+    if(nav.site) {
+      const {lat,lon}=nav.site
+      up.set(Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat))
+        .applyMatrix3(frame.rotation[nav.anchor])
+    }
     const sorted = models.map(model=>{
-      const center=nav.center(frame,model.id)
+      const center=model.id==='Sun'?solar:nav.center(frame,model.id)
+      if(nav.site && nav.anchor==='Earth' && settings.air && model.id!=='Earth'){
+        const elevation=Math.asin(Math.max(-1,Math.min(1,up.dot(center)/center.length())))
+        const bend=refraction(nav.site.height,elevation)
+        center.applyAxisAngle(center.clone().cross(up).normalize(),bend)
+      }
       return {...model,center,range:center.length()/bodies[model.id].radius}
     }).sort((x,y)=>y.center.length()-x.center.length())
     const nearest=sorted.reduce((x,y)=>x.range<y.range?x:y)
@@ -171,12 +204,13 @@ export async function createScene(canvas: HTMLCanvasElement) {
     u.radiusSin.value=1/range
     u.body.value=nearest.uniforms.body.value
     u.surface.value=textures[target] ?? day
-    u.light.value.copy(frame.centers.Sun).sub(frame.centers[target]).normalize()
-    const solar=nav.center(frame,'Sun')
+    u.light.value.copy(sun).sub(frame.centers[target]).normalize()
+
     u.solarRadius.value=bodies.Sun.radius/solar.length()
     u.solarDirection.value.copy(solar).normalize()
-    u.zenith.value.copy(u.center.value).negate()
-    u.airBlend.value=target==='Earth' && settings.air ? Math.max(0,1-Math.max(0,range-1)*16) : 0
+    if(nav.site)u.zenith.value.copy(up)
+    else u.zenith.value.copy(u.center.value).negate()
+    u.airBlend.value=target==='Earth' && settings.air ? Math.exp(-Math.max(0,nav.site?nav.site.height:(range-1)*a)/17) : 0
     const phase=(1-selected.center.clone().normalize().dot(
       frame.centers.Sun.clone().sub(frame.centers[nav.selected]).normalize()))/2
     const goal=target==='Sun'?1:1.64-.52*phase
@@ -189,11 +223,21 @@ export async function createScene(canvas: HTMLCanvasElement) {
       figures.then(texture=>{u.patterns.value=texture}).catch(()=>canvas.dispatchEvent(new Event('maperror')))
     }
 
+    function illuminate(uniforms:ReturnType<typeof lighting>,id:Target,transform:Matrix4){
+      if(id==='Sun')return
+      const other=companion(id), unit=bodies[id].radius
+      uniforms.sourcePos.value.copy(sun).sub(frame.centers[id]).applyMatrix4(transform).divideScalar(unit)
+      uniforms.blockerPos.value.copy(frame.centers[other]).sub(frame.centers[id]).applyMatrix4(transform).divideScalar(unit)
+      uniforms.sourceSize.value=bodies.Sun.radius/unit
+      uniforms.blockerSize.value=bodies[other].radius/unit
+      uniforms.irradiance.value=flux(uniforms.sourcePos.value.length()*unit)/1361
+    }
     terrain.visible=range<1.045 && target!=='Sun'
     if (terrain.visible) {
       // Evaluate the small difference |eye|²-1 on CPU before float conversion.
       const inv=frame.rotation[target].clone().transpose()
       local.inverse.value.setFromMatrix3(inv)
+      illuminate(local,target,local.inverse.value)
       local.polar.value=target==='Earth'?a/b:1
       local.origin.value.copy(center).negate().applyMatrix3(inv).divideScalar(bodies[target].radius)
       local.anchorMeters.value.copy(local.origin.value).multiplyScalar(bodies[target].radius*1000)
@@ -206,8 +250,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
       const size=4/r
       // Offscreen targets load on demand, or earlier when selected for approach.
       if (!textures[id] && !pending.has(id) && !failed.has(id)) {
-        const screen=p.clone().project(camera)
-        if(screen.z<1 && Math.abs(screen.x)<1.15 && Math.abs(screen.y)<1.15)
+        // Project at the same compressed range as the mesh, within the far plane.
+        const screen=p.clone().setLength(4).project(camera)
+        if((nav.site && u.visibility.value<1) || (screen.z<1 && Math.abs(screen.x)<1.15 && Math.abs(screen.y)<1.15))
           prepare(id)?.catch(()=>{failed.add(id); canvas.dispatchEvent(new Event('maperror'))})
       }
       mesh.visible=!(terrain.visible && id===target) && !!textures[id]
@@ -217,7 +262,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
       mesh.quaternion.setFromRotationMatrix(new Matrix4().setFromMatrix3(frame.rotation[id])
         .multiply(new Matrix4().makeRotationX(Math.PI/2)))
       uniforms.surface.value=textures[id] ?? day
-      const light=frame.centers.Sun.clone().sub(frame.centers[id]).normalize()
+      illuminate(uniforms,id,camera.matrixWorldInverse)
+      const light=sun.clone().sub(frame.centers[id]).normalize()
       uniforms.sunlight.value.copy(light).transformDirection(camera.matrixWorldInverse)
       uniforms.localLight.value.copy(light).applyQuaternion(mesh.quaternion.clone().invert())
     }
