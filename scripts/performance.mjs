@@ -4,7 +4,7 @@ import { mkdir,writeFile } from 'node:fs/promises'
 import { cpus } from 'node:os'
 import assert from 'node:assert/strict'
 
-const dir='reports/phase9'
+const dir=process.env.ORBIT_BENCH?'reports/phase10':'reports/phase9'
 await mkdir(dir,{recursive:true})
 const server=await preview({preview:{host:'127.0.0.1',port:0}})
 const full=!!process.env.BENCH

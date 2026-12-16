@@ -314,7 +314,7 @@ async function start() {
   let orbitRequest:Promise<void>|undefined
   let opening=false
   function current():Lesson|undefined{
-    if(opening||orbitRequest||nav.flight){
+    if(opening||orbitRequest||canvas.hasAttribute('aria-busy')||nav.flight){
       notify('장면 로딩과 이동이 끝난 후 다시 시도하세요.')
       return
     }
@@ -379,7 +379,7 @@ async function start() {
     const ratio=exportRatio(canvas.clientWidth,canvas.clientHeight,scene.limit,high,devicePixelRatio)
     // Copy within this task before WebGL discards its drawing buffer.
     try{
-      render(0,ratio)
+      if(!render(0,ratio))throw Error('관측 자료 대기 중')
       image.width=canvas.width
       image.height=canvas.height
       image.getContext('2d')!.drawImage(canvas,0,0)
@@ -413,7 +413,16 @@ async function start() {
     if(ms!==frame.ms)frame=snapshot(ms)
     nav.update(frame,dt,held,time.takeEdit())
     if(!nav.site && scope.checked)scope.checked=false
-    const {height,phase,marker,labels,scale}=render(dt)
+    const view=render(dt)
+    if(!view){
+      canvas.setAttribute('aria-busy','true')
+      el('#status').textContent='태양 가림 자료를 기다리는 중…'
+      previous=''
+      requestAnimationFrame(draw)
+      return
+    }
+    canvas.removeAttribute('aria-busy')
+    const {height,phase,marker,labels,scale}=view
     catalog(frame,nav,labels)
     const caption=!learning?'실제 비율':scale>1.001?'학습 ×'+scale.toFixed(2):'학습 · 실제 비율'
     if(study.textContent!==caption)study.textContent=caption

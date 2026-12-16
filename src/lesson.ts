@@ -3,9 +3,8 @@ import { bodies, keys, settings, type Settings } from './display'
 import { floorHeight, Navigation, type Frame } from './navigation'
 import { observe, rad, refraction, apparentSun, companionsOf } from './observation'
 import { END, START } from './time'
-import type { timeline } from './timeline'
+import type { ClockState } from './timeline'
 
-type ClockState=ReturnType<ReturnType<typeof timeline>['state']>
 export interface Lesson {
   v:1
   ms:number
@@ -37,14 +36,15 @@ export function decode(hash:string):Lesson|undefined{
     if(site!==null&&(anchor==='Sun'||!between(site.lat,-Math.PI/2,Math.PI/2)||
       !between(site.lon,-Math.PI,Math.PI)||!between(site.height,floorHeight(anchor),100)))return
     if(fov!==38&&!(site&&fov===3))return
-    const {zone,rate,watch,upper,solar}=c
+    const {zone,rate,watch,upper,horizon,solar}=c
+    if(horizon!==undefined&&!['center','upper','disc','lower'].includes(horizon))return
     if((zone!=='KST'&&zone!=='UTC')||!Number.isFinite(rate)||!between(Math.abs(rate),.01,31556952))return
     if(watch!=='Sun'&&(!site||!companionsOf(anchor).includes(watch)))return
     if(![tracking,earthView,learning,fixed,upper,solar,...keys.map(k=>display[k])].every(x=>typeof x==='boolean'))return
     const clean=settings(false)
     for(const key of keys)clean[key]=display[key]
     return {v,ms,pose:{anchor,selected,offset,rotation,site:site&&{lat:site.lat,lon:site.lon,height:site.height},
-      yaw,pitch,tracking,earthView,speed},clock:{zone,rate,watch,upper,solar},display:clean,fov,learning,fixed}
+      yaw,pitch,tracking,earthView,speed},clock:{zone,rate,watch,upper,horizon,solar},display:clean,fov,learning,fixed}
   }catch{return}
 }
 

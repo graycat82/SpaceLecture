@@ -1,7 +1,7 @@
 import { END, START, shift, SimulationClock, utcTime, wallTime, type Zone, type steps } from './time'
 import { localSun, solarHour, type Frame, type Navigation } from './navigation'
 import { bodies, spinSign, type SceneTarget } from './display'
-import { findEvent, marsTransit, companionsOf, observe, rad } from './observation'
+import { findEvent, marsTransit, companionsOf, observe, horizonMargin, rad, type Horizon } from './observation'
 import type { Site } from './observer'
 export { crossing } from './observation'
 
@@ -9,6 +9,11 @@ export { crossing } from './observation'
 export function solarCrossing(ms:number,direction:1|-1,id:'Earth'|'Moon',site:Site){
   const event=findEvent(ms,direction,id,site,false,false)
   if(event.ms!==undefined)return {ms:event.ms,rising:event.rising}
+}
+
+export type ClockState={
+  zone:Zone; rate:number; watch:SceneTarget; upper:boolean; solar:boolean
+  horizon?:Horizon // v1 links without this field use the legacy upper flag.
 }
 
 export function timeline(initial:number, stopped:boolean, notify:(s:string)=>void) {
@@ -93,6 +98,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   const watched=()=>watch.selectedOptions[0]?.dataset.id as SceneTarget|undefined
   const watch=get<HTMLSelectElement>('watch')
   const criterion=get<HTMLSelectElement>('criterion')
+  const basis=()=>criterion.value as Horizon
   const readings=get('readings')
   let lastReading=''
   const angle=(x:number)=>(x/rad).toFixed(2)+'°'
@@ -101,9 +107,9 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     toggle,
     suspend,
     watched,
-    state:()=>({zone,rate:direction*speed(),watch:watched()??'Sun' as SceneTarget,
-      upper:criterion.value==='upper',solar:get<HTMLInputElement>('showSolar').checked}),
-    restore(state:{zone:Zone;rate:number;upper:boolean;solar:boolean},ms:number){
+    state:():ClockState=>({zone,rate:direction*speed(),watch:watched()??'Sun' as SceneTarget,
+      upper:basis()==='upper',horizon:basis(),solar:get<HTMLInputElement>('showSolar').checked}),
+    restore(state:ClockState,ms:number){
       zone=state.zone
       direction=Math.sign(state.rate)
       limits()
@@ -111,7 +117,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       if(!rate.value)rate.value='custom'
       custom.hidden=rate.value!=='custom'
       custom.value=String(Math.abs(state.rate))
-      criterion.value=state.upper?'upper':'center'
+      criterion.value=state.horizon??(state.upper?'upper':'center')
       get<HTMLInputElement>('showSolar').checked=state.solar
       resume=false
       seek(ms)
@@ -151,9 +157,9 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
           watch.add(option)
         }
       }
-      const secondary=watched(), upper=criterion.value==='upper'
+      const secondary=watched(), horizon=basis()
       get('transit').hidden=nav.anchor!=='Mars'||!secondary
-      const key=[frame.ms,site.lat,site.lon,site.height,nav.anchor,secondary,upper].join('/')
+      const key=[frame.ms,site.lat,site.lon,site.height,nav.anchor,secondary,horizon].join('/')
       if(!get('timeline').hidden && key!==lastReading){
         lastReading=key
         const earth=nav.anchor==='Earth'
@@ -164,10 +170,11 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
           ['태양 입사각',angle(incidence)],
           ['광선에 수직 · 차폐 전',normal.toFixed(1)+' W/m²'],
           ['수평면 직달광',direct.toFixed(1)+' W/m²'],
-          ['태양 가림',sun.altitude < -sun.radius?'지평선 아래':mask.kind==='미지원'?'위성 자료 미지원':mask.kind+' · '+(100*mask.fraction).toFixed(3)+'%'],
+          ['태양 가림',horizonMargin(nav.anchor,site,sun,'upper')<0?'지평선 아래':mask.kind==='미지원'?'위성 자료 미지원':mask.kind+' · '+(100*mask.fraction).toFixed(3)+'%'],
         ]
         readings.innerHTML=rows.map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('')
-        get('basis').textContent=(upper?'상단 · 시반경과 높이'+(earth?', 표준 굴절 반영':' 반영'):'중심 · 수학적 지평선 기준')+
+        get('basis').textContent=(horizon==='center'?'중심 · 수학적 지평선 기준':
+          ({upper:'상단',disc:'중심',lower:'하단'}[horizon]+' · 타원체 지평선'+(earth?', 표준 굴절 반영':'')))+
           '. 고도는 굴절 전, 방위각은 북쪽부터 동쪽으로 잽니다. 지형과 직달광의 대기 감쇠는 제외합니다.'
       }
       const n=Math.floor(solarHour(localSun(frame,nav.anchor),site.lon,spinSign(nav.anchor))*3600)
@@ -184,7 +191,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     },
     find(nav: Navigation,sign:1|-1) {
       if(!nav.site || nav.anchor==='Sun') return
-      const result=findEvent(current(),sign,nav.anchor,nav.site,!!watched(),criterion.value==='upper',watched())
+      const result=findEvent(current(),sign,nav.anchor,nav.site,!!watched(),basis(),watched())
       notify(result.message)
       if(result.ms!==undefined)seek(result.ms)
       return result.ms

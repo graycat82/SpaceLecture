@@ -1,5 +1,5 @@
 import {
-  BackSide, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter,
+  BackSide, BufferAttribute, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter,
   Line, LineBasicMaterial, Matrix4, Mesh, PerspectiveCamera, RedFormat,
   RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, Texture, Vector3,
   WebGLRenderer,
@@ -8,11 +8,10 @@ import { phenomena } from './phenomena'
 import { Resolution } from './quality'
 import { createStars, constellationLayer, galaxyLayer, coordinateText, skyGain } from './celestial'
 import { decode } from 'tiff'
-import { AstroTime } from 'astronomy-engine'
-import { relativePosition, snapshot } from './ephemeris'
-import { orbits } from './orbits'
+import type { snapshot } from './ephemeris'
+import { OrbitPath } from './orbitPath'
 import moonCode from './moon.glsl?raw'
-import { bodies, isSatellite, type Settings, type SceneTarget as Target } from './display'
+import { bodies, isSatellite, parentOf, type Settings, type SceneTarget as Target } from './display'
 import { type Navigation, targets, surfacePoint, coordinates } from './navigation'
 import { makeRing } from './rings'
 import profile from './rings.glsl?raw'
@@ -56,29 +55,16 @@ async function load(file: string, mask = false, signal?:AbortSignal) {
   return texture
 }
 
-// The trajectory is relative to the parent at each sample, in target radii.
-function orbitPoints(target: Target, ms: number) {
-  if (target === 'Sun') return []
-  const period = bodies[target].period
-  const points = []
-  for (let i = -90; i <= 90; i++) {
-    const time=new AstroTime(new Date(ms + i * period * 86400000 / 180))
-    const point=isSatellite(target)?orbits.position(target,time.tt):relativePosition(target,time)
-    points.push(point.divideScalar(bodies[target].radius))
-  }
-  return points
-}
-
 export async function createScene(canvas: HTMLCanvasElement) {
   const renderer = new WebGLRenderer({ canvas, antialias: true })
   const scene = new Scene()
   const camera = new PerspectiveCamera(38, 1, .01, 60000)
   camera.up.copy(pole)
-  const [day, night, cloudsMap, ocean, stars] = await Promise.all([
+  const [day, night, cloudsMap, ocean, stars, photosphere] = await Promise.all([
     load(bodies.Earth.file), load('2k_earth_nightmap.jpg'), load('4k_earth_clouds.webp', true),
-    load('2k_earth_specular_map.tif', true), createStars(),
+    load('2k_earth_specular_map.tif', true), createStars(), load(bodies.Sun.file),
   ])
-  const textures: Partial<Record<Target,Texture>> = {Earth:day}
+  const textures: Partial<Record<Target,Texture>> = {Earth:day,Sun:photosphere}
   // Shared shadow calculation, independent uniforms for each coordinate frame.
   const lighting=()=>({
     sourcePos:{value:new Vector3()}, blockers:{value:Array.from({length:7},()=>new Vector3())},
@@ -158,8 +144,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
   terrain.renderOrder=2*targets.length+3
   scene.add(terrain)
   let figures: Promise<Texture> | undefined
-  let orbitEpoch=-Infinity
-  let orbitBody: Target | undefined
+  const path=new OrbitPath()
+  // Vertices are camera-relative directions, so no stale bounding sphere.
+  orbit.frustumCulled=false
 
   const pending = new Map<Target,Promise<void>>()
   const quality=new Resolution()
@@ -183,6 +170,12 @@ export async function createScene(canvas: HTMLCanvasElement) {
     return pending.get(id)
   }
 
+  // Shared links and live date changes require the same foreground discs.
+  function blockers(frame:Frame,anchor:Target,eye:Vector3,sun:Vector3){
+    return companionsOf(anchor).filter(id=>
+      eclipse(sun,frame.centers[id].clone().sub(eye),bodies[id].radius).fraction>0)
+  }
+
   // An eclipse is misleading if the Sun appears before the foreground disc.
   // Determine the required maps at the destination, before changing the live camera.
   function prepareView(frame:Frame,pose:ReturnType<Navigation['pose']>,watch:Target){
@@ -194,15 +187,16 @@ export async function createScene(canvas: HTMLCanvasElement) {
         new Vector3(...pose.offset)
       const eye=offset.add(frame.centers[anchor])
       const sun=apparentSun(frame).sub(eye)
-      for(const id of companionsOf(anchor)){
-        const blocker=frame.centers[id].clone().sub(eye)
-        if(eclipse(sun,blocker,bodies[id].radius).fraction>0){
-          required.add('Sun')
-          required.add(id)
-        }
-      }
+      for(const id of blockers(frame,anchor,eye,sun))required.add(id)
     }
     return Promise.all(Array.from(required,prepare))
+  }
+
+  function requestMap(id:Target){
+    prepare(id)?.catch(()=>{
+      retryAt.set(id,performance.now()+10000)
+      canvas.dispatchEvent(new Event('maperror'))
+    })
   }
 
   function ray(x: number,y: number) {
@@ -235,6 +229,13 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const eye=frame.centers[nav.anchor].clone().add(nav.offset)
     const solar=sun.clone().sub(eye)
     u.visibility.value=nav.anchor==='Sun'?1:1-solarMask(frame,nav.anchor,nav.offset).fraction
+    const masks=u.visibility.value<1?blockers(frame,nav.anchor,eye,solar):[]
+    // Never render an unobscured photosphere while an occulting map is pending.
+    for(const id of masks){
+      if(textures[id])continue
+      if(!pending.has(id) && performance.now()>=(retryAt.get(id)??0))requestMap(id)
+      return
+    }
     // Bend visible discs towards the zenith near the terrestrial horizon.
     // Keep the actual shadow geometry and the clock independent of rendering.
     const up=new Vector3(0,0,1)
@@ -347,6 +348,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
       local.c.value=local.origin.value.lengthSq()-1
       u.localLight.value.copy(u.light.value).applyMatrix3(inv)
     }
+    const focalPixels=canvas.height/(2*Math.tan(fov*Math.PI/360))
     const labels=[]
     // A moon can be nearer to its parent in parent radii than the observer
     // is to the moon in moon radii. Check every large disc along the sightline.
@@ -365,10 +367,10 @@ export async function createScene(canvas: HTMLCanvasElement) {
         labels.push({id,x:(1+screen.x)*w/2,y:(1-screen.y)*h/2,scale})
       }
       // Keep nearby discs and the active flight even if their centres are offscreen.
-      const pixels=h*ratio*scale/(Math.tan(fov*Math.PI/360)*r)
+      const pixels=2*focalPixels*scale/r
       mesh.geometry=pixels<36?small:pixels<230?medium:globe.geometry
       const needed=id===nav.selected||id===nav.anchor||id===target||r<8||
-        (visible&&size*h>1)||!!(nav.site&&u.visibility.value<1&&(id==='Sun'||id==='Moon'))
+        (visible&&pixels>=1)||id==='Sun'||masks.includes(id)
       const resident=textures[id]
       if(needed)unused.delete(id)
       else if(resident&&resident!==day){
@@ -388,7 +390,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
       // Offscreen targets load on demand, or earlier when selected for approach.
       if (!textures[id] && !pending.has(id) && performance.now()>=(retryAt.get(id)??0)) {
         if(needed)
-          prepare(id)?.catch(()=>{retryAt.set(id,performance.now()+10000); canvas.dispatchEvent(new Event('maperror'))})
+          requestMap(id)
       }
       mesh.visible=!(terrain.visible && id===target) && !!textures[id]
       mesh.renderOrder=index*2
@@ -426,19 +428,25 @@ export async function createScene(canvas: HTMLCanvasElement) {
     axis.quaternion.copy(selected.mesh.quaternion)
     axis.renderOrder=2*targets.length+2
     orbit.visible=guides && settings.orbit && nav.selected!=='Sun' && !terrain.visible
-    if(orbit.visible) {
+    if(orbit.visible && nav.selected!=='Sun') {
       const id=nav.selected
-      if(orbitBody!==id || Math.abs(frame.ms-orbitEpoch)>3600000){
+      const parent=nav.center(frame,parentOf(id))
+      const samples=path.samples(id,frame.ms,parent,focalPixels)
+      let attr=orbit.geometry.getAttribute('position')
+      if(!attr || attr.count<samples.length){
         orbit.geometry.dispose()
-        orbit.geometry=new BufferGeometry().setFromPoints(orbitPoints(id,frame.ms))
-        orbitEpoch=frame.ms
-        orbitBody=id
+        orbit.geometry=new BufferGeometry()
+        attr=new BufferAttribute(new Float32Array(3*2**Math.ceil(Math.log2(samples.length))),3)
+        orbit.geometry.setAttribute('position',attr)
       }
-      // Keep the midpoint on today's body between orbit geometry refreshes.
-      const midpoint=new Vector3().fromBufferAttribute(orbit.geometry.attributes.position,90)
-      orbit.position.copy(selected.center).addScaledVector(midpoint,-bodies[id].radius)
-        .multiplyScalar(4/selected.center.length())
-      orbit.scale.setScalar(4/selected.range)
+      // Add the current parent offset in double precision before GPU upload.
+      const vertex=new Vector3()
+      for(const [i,sample] of samples.entries()){
+        vertex.addVectors(parent,sample.point).setLength(4)
+        attr.setXYZ(i,vertex.x,vertex.y,vertex.z)
+      }
+      attr.needsUpdate=true
+      orbit.geometry.setDrawRange(0,samples.length)
       orbit.renderOrder=2*targets.length+1
     }
     let marker: Vector3 | undefined

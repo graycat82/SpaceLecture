@@ -78,10 +78,33 @@ export function refraction(height:number,elevation=0){
   return 34/60*rad*Math.exp(-height/8-Math.max(0,elevation)*16)
 }
 
-export function correction(world:World,height:number,limb:number) {
-  const r=bodies[world].radius
-  const dip=Math.acos(r/(r+Math.max(0,height)))
-  return dip+limb+(world==='Earth'?refraction(height):0)
+export type Horizon='center'|'upper'|'disc'|'lower'
+
+// Transform the ellipsoid to a unit sphere, as in ground.frag. At tangency
+// (origin · ray)² = (|origin|² - 1)|ray|². The forward ray is horizontal
+// minus up * tan(dip); take the root pointing towards the surface.
+export function horizonDip(world:World,site:Site,azimuth:number){
+  if(site.height<=0)return 0
+  const {radius,middle,polar}=bodies[world]
+  const axes=new Vector3(radius,middle,polar)
+  const origin=surfacePoint(world,site).divide(axes)
+  const {up,north,east}=localAxes(site.lat,site.lon)
+  const horizontal=north.multiplyScalar(Math.cos(azimuth)).addScaledVector(east,Math.sin(azimuth)).divide(axes)
+  up.divide(axes)
+  const k=origin.lengthSq()-1, u=origin.dot(up), h=origin.dot(horizontal)
+  const a=u*u-k*up.lengthSq()
+  const b=h*u-k*horizontal.dot(up)
+  const c=h*h-k*horizontal.lengthSq()
+  return Math.atan((b+Math.sqrt(Math.max(0,b*b-a*c)))/a)
+}
+
+// All angles are radians. Shift the apparent centre first, then apply the
+// signed angular radius. The mathematical centre crossing remains airless.
+export function horizonMargin(world:World,site:Site,target:ReturnType<typeof observe>['sun'],criterion:Horizon){
+  if(criterion==='center')return target.altitude
+  const bend=world==='Earth'?refraction(site.height,target.altitude):0
+  const limb=criterion==='upper'?target.radius:criterion==='lower'?-target.radius:0
+  return target.altitude+bend+limb+horizonDip(world,site,target.azimuth)
 }
 
 // Search in simulation time, independent of the rendered playback rate.
@@ -108,7 +131,8 @@ export function crossing(start:number,stop:number,step:number,height:(ms:number)
 
 type EventResult = {message:string} & ({ms:number;rising:boolean}|{ms?:undefined;rising?:undefined})
 
-export function findEvent(ms:number, direction:1|-1, world:World, site:Site, secondary:boolean, upper:boolean, selected=companion(world)):EventResult {
+export function findEvent(ms:number, direction:1|-1, world:World, site:Site, secondary:boolean, basis:Horizon|boolean, selected=companion(world)):EventResult {
+  const criterion=typeof basis==='boolean'?(basis?'upper':'center'):basis
   const hour=3600000
   if(secondary && !hasCompanion(world))return {message:'위성 자료 미지원'}
   // Search at least one local solar day. Mercury can reverse near perihelion.
@@ -121,7 +145,7 @@ export function findEvent(ms:number, direction:1|-1, world:World, site:Site, sec
   const height=(t:number)=>{
     const view=observe(snapshot(t),world,site,selected)
     const target=secondary?view.other:view.sun
-    return target.altitude+(upper?correction(world,site.height,target.radius):0)
+    return horizonMargin(world,site,target,criterion)
   }
   // Conservative altitude rates in rad/ms, including the diurnal motion.
   const earth=world==='Earth'
