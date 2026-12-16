@@ -4,12 +4,23 @@ import {
 } from 'astronomy-engine'
 import { Matrix3, Vector3 } from 'three'
 
-import { bodies, satellites, type Satellite } from './display'
+import { bodies, satellites, type Satellite, type Target } from './display'
 import { orbits, satelliteRotation } from './orbits'
 
 const radians = Math.PI / 180
 const vector = ({ x, y, z }: { x: number; y: number; z: number }) => new Vector3(x, y, z)
 const bary = (body: Body, time: AstroTime) => vector(BaryState(body, time)).multiplyScalar(KM_PER_AU)
+
+// Preserve the same Pluto–Charon offset in both the full snapshot and the orbit line.
+const plutoCenter=(time:AstroTime,center:Vector3)=>
+  new Vector3(-2126,0,0).applyMatrix3(attitude(Body.Pluto,time)).add(center)
+
+// A polyline requires only this body and its parent at each sample.
+export function relativePosition(id:Target,time:AstroTime){
+  const center=bary(Body[id],time)
+  const point=id==='Pluto'?plutoCenter(time,center):center
+  return point.sub(bary(id==='Moon'?Body.Earth:Body.Sun,time))
+}
 
 // All geometric positions share the SSB origin and J2000 equatorial axes.
 export function primaryPositions(time: AstroTime) {
@@ -17,7 +28,7 @@ export function primaryPositions(time: AstroTime) {
   // The Pluto system orbit is a barycentric approximation. The prime meridian
   // faces Charon, so the body is displaced in the opposite direction.
   const PlutoBarycenter=bary(Body.Pluto,time)
-  const Pluto=new Vector3(-2126,0,0).applyMatrix3(attitude(Body.Pluto,time)).add(PlutoBarycenter)
+  const Pluto=plutoCenter(time,PlutoBarycenter)
   return {
     Sun: bary(Body.Sun, time),
     Earth: bary(Body.Earth, time),

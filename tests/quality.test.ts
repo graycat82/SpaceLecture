@@ -1,5 +1,20 @@
 import { expect,test } from 'vitest'
 import { Resolution } from '../src/quality'
+import { AstroTime } from 'astronomy-engine'
+import { primaryPositions,relativePosition } from '../src/ephemeris'
+import { catalog,isSatellite } from '../src/display'
+
+test('orbit samples match the full ephemeris for every primary target',()=>{
+  for(const date of ['1900-01-01','2025-03-20','2100-12-31']){
+    const time=new AstroTime(new Date(date))
+    const state=primaryPositions(time)
+    for(const id of catalog){
+      if(isSatellite(id)||id==='Sun')continue
+      const expected=state[id].clone().sub(id==='Moon'?state.Earth:state.Sun)
+      expect(relativePosition(id,time).toArray()).toEqual(expected.toArray())
+    }
+  }
+})
 
 test('adapt only after sustained load and wait for stable recovery',()=>{
   const quality=new Resolution()

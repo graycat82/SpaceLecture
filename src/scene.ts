@@ -9,7 +9,7 @@ import { Resolution } from './quality'
 import { createStars, constellationLayer, galaxyLayer, coordinateText, skyGain } from './celestial'
 import { decode } from 'tiff'
 import { AstroTime } from 'astronomy-engine'
-import { primaryPositions, snapshot } from './ephemeris'
+import { relativePosition, snapshot } from './ephemeris'
 import { orbits } from './orbits'
 import moonCode from './moon.glsl?raw'
 import { bodies, isSatellite, type Settings, type SceneTarget as Target } from './display'
@@ -59,16 +59,12 @@ async function load(file: string, mask = false, signal?:AbortSignal) {
 // The trajectory is relative to the parent at each sample, in target radii.
 function orbitPoints(target: Target, ms: number) {
   if (target === 'Sun') return []
-  const parent = target === 'Moon' ? 'Earth' : 'Sun'
   const period = bodies[target].period
   const points = []
   for (let i = -90; i <= 90; i++) {
     const time=new AstroTime(new Date(ms + i * period * 86400000 / 180))
-    if(isSatellite(target))points.push(orbits.position(target,time.tt).divideScalar(bodies[target].radius))
-    else {
-      const state=primaryPositions(time)
-      points.push(state[target].sub(state[parent]).divideScalar(bodies[target].radius))
-    }
+    const point=isSatellite(target)?orbits.position(target,time.tt):relativePosition(target,time)
+    points.push(point.divideScalar(bodies[target].radius))
   }
   return points
 }
