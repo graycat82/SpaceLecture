@@ -6,12 +6,17 @@ import { mkdir,readFile,readdir,stat,writeFile } from 'node:fs/promises'
 // Check the actual directory entries, even on case-insensitive filesystems.
 async function verifyDist(){
   const files=new Set()
+  // Only allow the catalog previews that have a corresponding credited map.
+  const thumbs=new Set((await readdir('public/thumbs')).map(file=>'thumbs/'+file))
   let bytes=0
   for(const path of await readdir('dist',{recursive:true})){
     const info=await stat('dist/'+path)
     if(!info.isFile())continue
     const name=path.replaceAll('\\','/')
-    assert.match(name,/^(?:(index|credits)\.html|(?:version|stars)\.json|(?:licenses|astronomy-engine-LICENSE|d3-celestial-LICENSE)\.txt|Apache-2\.0\.txt|maps\/milkyway-4k\.ktx2|assets\/(?:(?:events\.worker-)?[\w-]+\.(?:js|css)|basis_transcoder-[\w-]+\.wasm)|maps\/(?:[24]k_[\w]+|PIA\d+|jpl_(?:jup|ura|mar)\d[a-z]{3}2|constellation_figures|milkyway-[48]k)\.(?:jpg|webp|tif)|orbits\/\d+\.bin)$/)
+    if(thumbs.has(name)){
+      assert.match(name,/^thumbs\/[\w-]+\.(?:webp|jpg)\.webp$/)
+      assert.ok(info.size<10000)
+    }else assert.match(name,/^(?:(index|credits)\.html|(?:version|stars)\.json|(?:licenses|astronomy-engine-LICENSE|d3-celestial-LICENSE)\.txt|Apache-2\.0\.txt|maps\/milkyway-4k\.ktx2|assets\/(?:(?:events\.worker-)?[\w-]+\.(?:js|css)|basis_transcoder-[\w-]+\.wasm)|maps\/(?:[24]k_[\w]+|PIA\d+|jpl_(?:jup|ura|mar)\d[a-z]{3}2|constellation_figures|milkyway-[48]k)\.(?:jpg|webp|tif)|orbits\/\d+\.bin)$/)
     assert.ok(info.size>0&&info.size<10000000,name)
     bytes+=info.size
     files.add(name)
@@ -26,6 +31,7 @@ async function verifyDist(){
   }
   for(let i=0;i<72;i++)required.push('orbits/'+i+'.bin')
   for(const file of await readdir('public/maps'))required.push('maps/'+file)
+  for(const thumb of thumbs)required.push(thumb,'maps/'+thumb.slice(7,-5))
   for(const name of required)assert.ok(files.has(name),name)
   const html=await readFile('dist/index.html','utf8')
   for(const [,asset] of html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)){
@@ -92,6 +98,8 @@ try{
   const revision=await page.evaluate(async()=> (await (await fetch('version.json',{cache:'no-store'})).json()).revision)
   if(process.env.GITHUB_SHA)assert.equal(revision,process.env.GITHUB_SHA)
   report.revision=revision
+  await page.click('#welcome [value=skip]')
+  await page.waitForFunction(()=>localStorage.getItem('spacelecture.intro.v1')==='seen')
   await page.reload()
   await page.waitForSelector('canvas[data-mode=space]')
   await page.click('[data-panel=library]')

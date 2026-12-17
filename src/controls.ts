@@ -17,6 +17,7 @@ export function layout(hide:()=>void){
       read.before(...fields)
       get('minimal').before(study)
       read.textContent='탐색'
+      read.setAttribute('aria-label','시간 탐색')
     }
   }
   arrange()
@@ -44,8 +45,11 @@ export function layout(hide:()=>void){
   }
   return ({pivot,speed}:Navigation)=>{
     if(!compact.matches)return
-    const text=instant.value.replace('T',' ')+' '+get('zone').textContent
-    if(read.textContent!==text)read.textContent=text
+    const text=instant.value.padEnd(19,':00').replace('T',' ')+' '+get('zone').textContent+'\n'+get('play-state').textContent
+    if(read.textContent!==text){
+      read.textContent=text
+      read.setAttribute('aria-label','시간 탐색 '+text)
+    }
     const pilot=get('pilot')
     const meter=get('adjust').querySelector('output')!
     const value=pivot?'확대':speed===1?'속도':'×'+Number(speed.toPrecision(2))

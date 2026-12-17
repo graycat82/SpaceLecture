@@ -64,7 +64,18 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     get('fast').hidden=paused||speed()<86400
   }
   const toggle=()=>playback(!paused)
-  function seek(ms:number,rule=clock.rule,restoring=false) {
+  // A whole scrub gesture is one edit. Internal restores and rule updates
+  // must not replace the user's last position in time.
+  const undo=get<HTMLButtonElement>('undo-time')
+  let previous=initial
+  undo.onclick=()=>seek(previous)
+  get('jump-events').onclick=()=>get('passage-prev').focus()
+  function seek(ms:number,rule=clock.rule,restoring=false,origin=current()) {
+    if(!restoring&&ms!==origin){
+      previous=origin
+      undo.disabled=false
+      undo.title=stamp(previous)+' '+zone
+    }
     if(!restoring)onSeek()
     panel.stop()
     edited=true
@@ -79,6 +90,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     input.max=wallTime(END-1,zone).slice(0,19)
     input.setAttribute('aria-label',zone+' 날짜와 시간')
     get('zone').textContent=zone
+    if(!undo.disabled)undo.title=stamp(previous)+' '+zone
   }
   function fields(){
     const r=clock.rule,t=current()
@@ -100,7 +112,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       const t=current()
       const r:Rule=kind==='loop'?{kind,start:read(from),end:read(until)}:{kind,at:read(until)}
       if(!accepts(r,t,direction)||(r.kind==='stop'&&r.at===t))throw Error()
-      seek(t,r)
+      seek(t,r,false,t)
       notify('설정 완료 · 재생 버튼으로 시작하세요.')
     }catch{notify(kind==='loop'?'현재 시각을 포함하는 시작 < 목표 구간을 지정하세요.':'재생 방향에 있는 목표를 지정하세요.')}
   }
@@ -145,7 +157,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   }
   // A relative timeline uses the drag origin, never the previous input value.
   slider.onpointerdown=()=>{base=current()}
-  slider.oninput=()=>seek(shift(base,zone,unit.value as keyof typeof steps,+slider.value))
+  slider.oninput=()=>seek(shift(base,zone,unit.value as keyof typeof steps,+slider.value),clock.rule,false,base)
   slider.onchange=()=>{slider.value='0'; base=current()}
   slider.onfocus=()=>{base=current()}
   // Context loss and a background tab may overlap. Resume only after both clear.
@@ -207,12 +219,21 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       edited=false
       return changed
     },
-    at(now:number,sample?:number){
+    at(now:number,sample?:number,clipPaused=false){
       // The passage owns the paused clock until manual takeover or exit.
       if(sample!==undefined)clock=new SimulationClock(sample,now,0)
       const ms=clock.at(now)
       get('uncertainty').hidden=ms<Date.UTC(2050,0,1)
       if(!paused && ((clock.rule?.kind==='stop'&&ms===clock.rule.at)||(clock.rule?.kind!=='loop'&&(direction>0 ? ms===END-1 : ms===START)))) playback(true)
+      const state=get('play-state')
+      const caption=sample!==undefined?'감상 '+(clipPaused?'정지':'재생'):
+        (waiting?'대기':paused?'정지':'재생')+' · '+(direction>0?'정방향':'역방향')+' ×'+speed()
+      if(state.textContent!==caption)state.textContent=caption
+      if(!get('timeline').hidden){
+        const delta=Math.trunc((ms-Date.now())/1000),seconds=Math.abs(delta)
+        const text='현재보다 '+Math.floor(seconds/86400)+'일 '+new Date(seconds*1000).toISOString().slice(11,19)+(delta<0?' 전':' 후')
+        if(get('difference').textContent!==text)get('difference').textContent=text
+      }
       if(document.activeElement!==input) {
         const wall=wallTime(ms,zone).slice(0,19)
         if(input.value!==wall) input.value=wall
@@ -226,6 +247,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       const site=nav.site
       local.hidden=!site || !get<HTMLInputElement>('showSolar').checked
       get('observatory').hidden=!site
+      get('jump-events').hidden=!site
       if(!site || nav.anchor==='Sun'){panel.update(frame.ms,nav);return}
       if(lastWorld!==nav.anchor){
         lastWorld=nav.anchor

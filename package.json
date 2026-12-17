@@ -7,6 +7,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run --dir tests --pool=threads --disableConsoleIntercept",
     "preview": "vite preview",
+    "verify:accessibility": "node scripts/accessibility.mjs",
     "verify:places": "node scripts/places.mjs",
     "verify:passage-frames": "node scripts/passage-frames.mjs",
     "verify:passage": "node scripts/passage.mjs",

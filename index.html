@@ -26,7 +26,20 @@
       document.getElementById('recovery').hidden=false
     },true)
   </script>
-  <output id="restore-tip" hidden>화면을 짧게 탭하면 메뉴가 돌아옵니다</output>
+  <dialog id="welcome" aria-labelledby="welcome-title">
+    <h2 id="welcome-title">첫 관측 · 화성의 일몰</h2>
+    <p id="mode-help"></p>
+    <ol>
+      <li>천체 검색에서 <b>화성</b>을 입력하고 이름을 선택하면 자동으로 접근합니다.</li>
+      <li>도착 후 원반을 누르거나 천체 정보(I)에서 좌표를 선택하고 <b>이곳에 착륙</b>(J)을 누르세요.</li>
+      <li>하단 시간 탐색(T) → 출몰 감상(P)에서 태양을 선택합니다. 이전 또는 다음 과정에서 <b>일몰</b>을 확인하고 감상을 시작하세요.</li>
+      <li>감상을 종료하고 <b>우주로 복귀</b>(R)를 누르세요.</li>
+    </ol>
+    <p class="desktop">드래그로 시선 변경 · 휠로 이동 속도 또는 중심 회전 거리 조절 · WASD 이동 · Space 재생/정지 · M 최소 표시 · H 숨김 · Esc 복원</p>
+    <p class="touch">스틱으로 이동 · 드래그로 시선 변경 · 중심 회전에서 두 손가락으로 확대 · 숨김 후 빈 화면을 탭해 복원</p>
+    <p>표시 설정에서 이 안내를 다시 열 수 있습니다.</p>
+    <form method="dialog" class="row"><button value="search" autofocus>천체 검색 열기</button><button value="skip">건너뛰기</button></form>
+  </dialog>
   <main hidden>
     <div id="pilot">
       <button id="stick" aria-label="이동 스틱"><i></i></button>
@@ -99,10 +112,18 @@
       <input type="search" placeholder="이름으로 검색" aria-label="천체 이름">
       <p>카메라에서 중심까지의 거리 · 실제 각지름</p>
       <button class="open-map">지표 지도 · 장소 검색</button>
+      <label>목록 <select id="collection"><option value="all">태양계 전체</option><option value="recent">최근 방문</option><option value="favorites">즐겨찾기</option></select></label>
+      <p id="empty-results" role="status" hidden>표시할 천체가 없습니다.</p>
       <div id="results"></div>
     </section>
     <section id="settings" hidden>
       <h2>표시 설정</h2>
+      <div class="row"><button id="help">첫 관측 안내</button><button id="home">지구 첫 시점</button></div>
+      <button id="compact-mode" class="touch">최소 표시</button>
+      <details><summary>표시 설정 초기화</summary>
+        <p>표시·관측 경로 스위치, 고정 노출과 그래픽 품질만 초기화합니다. 시각, 북마크, 저장 장소와 천체 목록은 유지합니다.</p>
+        <button id="reset-display">기본 표시로 초기화</button>
+      </details>
       <div class="touch regions" id="screen"><button id="fullscreen">전체 화면</button></div>
       <p class="touch">전체 숨김 후에는 빈 화면을 짧게 탭해 복원하세요.</p>
       <label>그래픽 품질 <select id="quality">
@@ -163,7 +184,10 @@
         <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · 탐사 지점 NASA</p>
     </section>
     <section id="timeline" hidden>
-      <h2>시간 탐색</h2><div id="time-inputs"></div><p id="uncertainty" hidden>2050년 이후 ΔT 예측에 따라 달 방향이 1′ 이상 달라질 수 있습니다. 접촉 시각은 추정값입니다.</p><output id="rule-status"></output>
+      <h2>시간 탐색</h2><div id="time-inputs"></div>
+      <div id="difference"></div>
+      <div class="row"><button id="undo-time" disabled>이전 시각</button><button id="jump-events" aria-keyshortcuts="P" hidden>출몰 감상</button></div>
+      <div class="month-note">월 배속은 평균 30.44일/초 · 월 이동은 달력 기준</div><p id="uncertainty" hidden>2050년 이후 ΔT 예측에 따라 달 방향이 1′ 이상 달라질 수 있습니다. 접촉 시각은 추정값입니다.</p><output id="rule-status"></output>
       <div class="row"><button data-step="-1" data-unit="day">−1일</button>
         <button data-step="1" data-unit="day">+1일</button></div>
       <div class="row"><button data-step="-1" aria-label="선택 단위 감소">−</button>
@@ -225,6 +249,7 @@
       <button id="land" hidden>이곳에 착륙</button><button id="return" hidden>우주로 복귀</button>
       <button id="cancel" hidden>취소</button></div>
     </div>
+    <button id="restore-minimal" aria-label="전체 표시로 복원">전체 표시</button>
     <div id="clock">
       <button id="play" data-icon="pause" aria-label="일시정지"></button>
       <button id="reverse" title="재생 방향 전환" aria-label="역재생">◀</button>
@@ -237,6 +262,7 @@
       </select>
       <input id="custom" hidden type="number" min=".01" max="31556952" step="any" value="60" aria-label="초당 진행 초">
       <button id="now" aria-label="현재 시각">현재</button>
+      <div id="play-state"></div>
       <button id="read-time" data-panel="timeline" aria-label="시간 탐색">탐색</button>
       <output id="solar" hidden></output>
     </div>

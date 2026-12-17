@@ -63,28 +63,36 @@ function notify(message: string) {
   timer = window.setTimeout(() => { el('#hint').textContent = '' }, 4200)
 }
 
+// A panel can replace another panel. Return to the last visible launcher.
+let launcher:HTMLElement|undefined
+function dismiss(){
+  panel()
+  if(launcher?.getClientRects().length)launcher.focus()
+  else canvas.focus()
+}
 function panel(id = '') {
   for (const section of document.querySelectorAll('section')) section.hidden = section.id !== id
   for (const button of document.querySelectorAll<HTMLElement>('[data-panel]'))
     button.setAttribute('aria-expanded', String(button.dataset.panel === id))
   if(id){
     resetInput()
-    if(compact.matches)el('#hint').textContent=''
+    el('#hint').textContent=''
+    const section=el('#'+id)
+    section.tabIndex=-1
+    section.focus({preventScroll:true})
   }
   if (id === 'search'&&!compact.matches) el('input[type=search]').focus()
 }
 
 let resetInput=()=>{}
-let tipTimer=0
+
 function toggleMode(hide: boolean) {
   resetInput()
-  const tip=el('#restore-tip')
-  clearTimeout(tipTimer)
-  tip.hidden=!compact.matches||!hide||ui.hidden
-  if(!tip.hidden)tipTimer=window.setTimeout(()=>{tip.hidden=true},2500)
   panel()
   if (hide) ui.hidden = !ui.hidden
   else ui.classList.toggle('minimal')
+  el('#clock').inert=ui.classList.contains('minimal')
+  el('#minimal').setAttribute('aria-pressed',String(ui.classList.contains('minimal')))
   canvas.focus()
 }
 
@@ -120,7 +128,13 @@ async function start() {
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-panel]')) {
     const id=button.dataset.panel!
-    button.onclick = () => panel(el('#'+id).hidden ? id : '')
+    button.setAttribute('aria-controls',id)
+    button.setAttribute('aria-expanded','false')
+    button.onclick = () => {
+      launcher=button
+      if(!el('#'+id).hidden)return dismiss()
+      panel(id)
+    }
   }
   const refreshLayout=layout(()=>toggleMode(true))
   for(const section of document.querySelectorAll('section')){
@@ -128,11 +142,12 @@ async function start() {
     close.className='touch close'
     close.textContent='×'
     close.setAttribute('aria-label','패널 닫기')
-    close.onclick=()=>{panel();canvas.focus()}
+    close.onclick=dismiss
     section.prepend(close)
   }
   el('#hide').onclick = () => toggleMode(true)
-  el('#minimal').onclick = () => toggleMode(false)
+  for(const id of ['minimal','compact-mode','restore-minimal'])
+    el('#'+id).onclick=()=>toggleMode(false)
   canvas.addEventListener('maperror', () => notify('일부 지도를 불러오지 못했습니다.'))
   function skyNote(){
     const mode=values.vivid?'감상 모드 · 천체와 은하수 색을 강조합니다.':'관측 모드 · J2000 고정 천구입니다.'
@@ -171,6 +186,17 @@ async function start() {
     el(key in surfaceOptions?'#guide-controls':'#switches').append(label)
   }
 
+  // Only reset presentation preferences. Keep independent observation stores intact.
+  el('#reset-display').onclick=()=>{
+    Object.assign(values,settings(false))
+    for(const key of keys)el<HTMLInputElement>('#toggle-'+key).checked=values[key]
+    exposureSwitch.checked=fixed=false
+    quality.value='auto'
+    quality.dispatchEvent(new Event('change'))
+    persist(values)
+    skyNote()
+    notify('표시 설정을 초기화했습니다.')
+  }
   const time=timeline(initial,params.has('utc'),notify,interrupt)
   let lost=false
   let last=performance.now()
@@ -482,7 +508,35 @@ async function start() {
   document.addEventListener('visibilitychange',()=>held.clear())
   document.addEventListener('focusin',e=>{if(e.target!==canvas)held.clear()})
   window.onkeyup=e=>held.delete(e.code)
+  // Native modal focus containment and Escape take precedence over flight input.
+  const messages={fly:'접근 중',land:'착륙 중',return:'궤도로 복귀 중'}
+  const welcome=el<HTMLDialogElement>('#welcome')
+  function showHelp(){
+    resetInput()
+    const mode=playing?'출몰 감상':nav.flight?messages[nav.flight.type]:nav.site?'표면 관측':nav.pivot?'중심 회전':nav.tracking?'추적':'자유 비행'
+    el('#mode-help').textContent=bodies[nav.anchor].name+' · '+mode
+    welcome.returnValue=''
+    welcome.showModal()
+    welcome.scrollTop=0
+  }
+  const introKey='spacelecture.intro.v1'
+  welcome.onclose=()=>{
+    try{localStorage.setItem(introKey,'seen')}catch{/* session only */}
+    if(welcome.returnValue==='search'){
+      el('[data-panel=search]').click()
+      el('#search input').focus()
+    }
+  }
+  el('#help').onclick=showHelp
+  el('#home').onclick=()=>{
+    interrupt()
+    const live=current()
+    if(!live)return
+    const home:Lesson={...live,pose:new Navigation(frame,'Earth').pose(),fov:38,learning:false}
+    void open(home,true).then(ok=>{if(ok)remember(live)})
+  }
   window.onkeydown=e=>{
+    if(welcome.open)return
     // Leave composition, browser accelerators, and native focus traversal alone.
     if(!loading.hidden||e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
     if(e.key==='Escape'){
@@ -492,7 +546,7 @@ async function start() {
       else if(pending){interrupt();panel()}
       else if(playing)finishPassage()
       else if(orbitRequest){time.seek(frame.ms);panel()}
-      else if(document.querySelector('section:not([hidden])'))panel()
+      else if(document.querySelector('section:not([hidden])'))return dismiss()
       else if(ui.classList.contains('minimal'))toggleMode(false)
       else cancel()
       canvas.focus()
@@ -500,6 +554,13 @@ async function start() {
     }
     if(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.matches('input:not([type=checkbox]),select,textarea')))return
     if(e.target instanceof HTMLInputElement&&e.code!=='KeyH')return
+    if(e.code==='KeyP'&&nav.site&&!ui.hidden&&!playing){
+      if(ui.classList.contains('minimal'))toggleMode(false)
+      launcher=el('#read-time')
+      panel('timeline')
+      el('#passage-prev').focus()
+      return
+    }
     if(e.code==='KeyM'&&!ui.hidden){toggleMode(false);return}
     if(e.code==='KeyJ'&&nav.pin){el('#land').click();return}
     if(e.code==='KeyR'&&nav.site){el('#return').click();return}
@@ -524,7 +585,7 @@ async function start() {
     if(e.code==='KeyL')el('#toggle-names').click()
     if(e.code==='KeyO')el('#toggle-orbit').click()
     if(!ui.hidden && (e.code==='KeyI'||e.code==='KeyT')){
-      ui.classList.remove('minimal')
+      if(ui.classList.contains('minimal'))toggleMode(false)
       const info=e.code==='KeyI'
       el('[data-panel='+(info?'info':'timeline')+']').click()
       if(info&&!form.hidden&&!el('#info').hidden)form.querySelector('input')?.focus()
@@ -534,7 +595,6 @@ async function start() {
 
   const km=(value:number)=>value<1?(value*1000).toFixed(1)+' m':Math.round(value).toLocaleString('ko-KR')+' km'
   const degrees=(v:number)=>(v*180/Math.PI).toFixed(5)+'°'
-  const messages={fly:'접근 중',land:'착륙 중',return:'궤도로 복귀 중'}
   let previous=''
   let orbitRequest:Promise<void>|undefined
   function current():Lesson|undefined{
@@ -604,7 +664,7 @@ async function start() {
       el('#link').hidden=true
       panel()
       ui.hidden=false
-      ui.classList.remove('minimal')
+      if(ui.classList.contains('minimal'))toggleMode(false)
       canvas.focus()
       pending=undefined
       finish()
@@ -663,7 +723,7 @@ async function start() {
     // Advance only after the preceding sample reached the screen.
     if(playing?.ready&&!document.hidden)playing.player.advance(dt*1000)
     if(playing)playing.ready=false
-    const ms=time.at(now,playing?.player.ms)
+    const ms=time.at(now,playing?.player.ms,playing?.player.paused)
     const request=orbits.prepare(ms)
     if(request){
       time.wait(true,ms)
@@ -794,6 +854,12 @@ async function start() {
   loading.hidden=true
   canvas.focus()
   if(!startScene)notify(invalid?'잘못된 장면 또는 지원하지 않는 버전입니다. 기본 화면을 엽니다.':compact.matches?'스틱으로 이동 · 드래그로 시선 변경 · 탭으로 지점 선택':'H · 화면 숨김　드래그 · 시선　클릭 · 착륙 지점')
+  // Explicit scene links and dated observations go straight to their destination.
+  if(!location.hash&&!params.has('utc')&&!params.has('body')){
+    let seen=false
+    try{seen=localStorage.getItem(introKey)==='seen'}catch{/* no storage */}
+    if(!seen)showHelp()
+  }
   requestAnimationFrame(draw)
 }
 start().catch(error=>{

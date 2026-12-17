@@ -1,6 +1,5 @@
 .touch,#pilot { display:none }
 #preview { width:100%; margin-top:12px; border-radius:12px }
-#restore-tip { position:fixed; inset:12% auto auto 50%; transform:translateX(-50%); width:max-content; max-width:92vw; background:#091725e6; border-radius:16px; padding:10px; pointer-events:none }
 @media (pointer:coarse), (max-width:760px) {
   :root {
     --left:max(10px,env(safe-area-inset-left));
@@ -61,8 +60,8 @@
   #read-time:after { content:'⌃'; color:#9cdaff }
   #clock:has(#solar:not([hidden])) { display:grid; grid-template-columns:auto 1fr; text-align:center }
   #clock:has(#solar:not([hidden])) #play { grid-row:1/3 }
-  #clock:has(#solar:not([hidden])) #read-time { padding-bottom:12px }
-  #solar { position:static; transform:none; font-size:11px; background:none; border:0; padding:0; margin-top:-15px; pointer-events:none }
+  #clock:has(#solar:not([hidden])) #read-time { padding-bottom:1px }
+  #solar { position:static; transform:none; font-size:11px; background:none; border:0; padding:0; margin:0; pointer-events:none }
   main:has(section:not([hidden])) #hint { top:var(--top); bottom:auto; max-width:calc(100vw - 125px) }
   main:has(section:not([hidden])) #clock { visibility:hidden }
   #fast,#hint { top:calc(var(--top) + 148px); max-width:90vw; width:max-content; white-space:normal; font-size:12px; text-align:center }
@@ -82,10 +81,10 @@
   #selection button { height:auto; font-size:13px; padding:0 9px }
   #selection [data-panel=info] { font-size:0; gap:0 }
   #pilot { display:block; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
-  #pilot button { touch-action:none; background:#0e213699; border-color:#b0dfff55; color:#cef2ff; font-size:21px; padding:0 }
+  #pilot button { touch-action:none; background:#0e2136ed; border-color:#92bad9; color:#cef2ff; font-size:21px; padding:0 }
   #adjust output { font-size:12px; letter-spacing:-.02em }
   #pilot button:active { background:#28597b }
-  #pilot #stick { position:absolute; left:var(--left); bottom:calc(var(--bottom) + 76px); width:92px; height:92px; border-radius:50%; background:radial-gradient(#82d8ff1a,#1729437a); box-shadow:inset 0 0 0 10px #87cef712 }
+  #pilot #stick { position:absolute; left:var(--left); bottom:calc(var(--bottom) + 76px); width:92px; height:92px; border-radius:50%; background:radial-gradient(#1b3952da,#172943ed); box-shadow:inset 0 0 0 10px #87cef712 }
   #stick i { width:36px; height:36px; border-radius:50%; background:#92dcff6b; border:1px solid #bceaff99; pointer-events:none }
   #lift,#adjust { position:absolute; right:var(--right); bottom:calc(var(--bottom) + 76px); display:flex; gap:5px; align-items:center }
   #lift { flex-direction:column }
@@ -105,10 +104,32 @@
 @media (max-height:480px) and (orientation:landscape) {
   #pilot #stick { width:76px; height:76px; bottom:calc(var(--bottom) + 8px) }
   #lift { bottom:var(--bottom) }
-  #adjust { bottom:calc(var(--bottom) + 55px) }
+  /* Leave room for the second clock line and local solar time. */
+  #adjust { bottom:calc(var(--bottom) + 88px) }
   #selection { max-width:70vw }
   main:has(section:not([hidden])) #hint { left:var(--left); transform:none; max-width:calc(100vw - 425px) }
   #fast,#hint { top:auto; bottom:calc(var(--bottom) + 58px); max-width:46vw }
-  #clock { max-width:calc(100vw - 190px) }
+  #clock { max-width:calc(100vw - 200px) }
   #clock #read-time { font-size:12px }
+}
+
+@media (pointer:coarse), (max-width:760px) {
+  #play-state { display:none }
+  #clock #read-time { white-space:pre-line; line-height:1.28 }
+  #clock { gap:4px }
+  #clock #play { min-width:44px }
+  #selection { padding:4px 7px; width:fit-content }
+  #adjust output { background:#071423ed; padding:3px; border-radius:5px }
+  #results div { grid-template-columns:repeat(3,minmax(0,1fr)) 44px }
+  #results button[data-body] { grid-row:1; grid-column:1/4; grid-template-columns:35px 1fr; overflow-wrap:anywhere }
+  #results span { grid-column:2 }
+  #results button[aria-pressed] { grid-column:4; grid-row:1 }
+  #results button[data-action] { grid-row:2; white-space:normal }
+  #results button[data-action=track] { grid-column:3/5 }
+  #results summary { display:flex; align-items:center }
+  #results summary:before { content:'＋'; margin-right:5px }
+  #results details[open] summary:before { content:'−' }
+  .minimal #selection { bottom:auto }
+  .minimal #clock { display:none }
+  .minimal #restore-minimal { top:auto; bottom:var(--bottom) }
 }

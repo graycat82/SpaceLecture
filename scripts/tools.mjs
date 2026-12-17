@@ -21,6 +21,7 @@ async function tab(browser,link){
   page.on('console',e=>{if(e.type()==='error'){console.log(e.text());errors.push(e.text())}})
   await page.goto(link)
   await page.waitForSelector('canvas[data-mode]')
+  if(link===base)await page.click('#welcome [value=skip]')
   return page
 }
 const menu='[data-panel=library]'
