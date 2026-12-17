@@ -1,3 +1,10 @@
+// Budget the map and sky separately. deviceMemory is a coarse RAM hint, not VRAM.
+export function budget(ratio:number,limit:number,memory?:number){
+  const low=ratio<=.75||limit<4096||(memory!==undefined&&memory<=4)
+  const map=Math.min(limit,low?2048:4096)
+  return {low,map,sky:low?map:Math.min(limit,8192)}
+}
+
 // Only rendering cost is adaptive. Physics, the clock and the projection stay fixed.
 export const modes=['auto','low','normal','high'] as const
 type Quality=typeof modes[number]

@@ -144,8 +144,8 @@ export function galaxyLayer(canvas:HTMLCanvasElement,limit:number,
     texture.dispose()
     if(texture.image instanceof ImageBitmap)texture.image.close()
   }
-  return (enabled:boolean,high:boolean)=>{
-    const size=enabled?(high&&limit>=8192?'8k':'4k'):''
+  return (enabled:boolean,high:boolean,cap=limit)=>{
+    const size=enabled?(cap<4096?'2k':high&&cap>=8192?'8k':'4k'):''
     if(size===current)return
     current=size
     request?.abort()
@@ -167,8 +167,11 @@ export function galaxyLayer(canvas:HTMLCanvasElement,limit:number,
       try{
         const texture=await load('milkyway-'+resolution+'.webp',false,signal)
         if(signal.aborted){release(texture);return}
-        release(uniform.value)
+        const start=performance.now(),previous=uniform.value
         uniform.value=texture
+        const swap=performance.now()
+        release(previous)
+        if(canvas.dataset.upload)canvas.dataset.swap=JSON.stringify({publish:swap-start,release:performance.now()-swap})
         resident=resolution
         canvas.dataset.galaxy=resolution
       }catch{

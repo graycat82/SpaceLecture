@@ -5,7 +5,8 @@ import {
   WebGLRenderer,
 } from 'three'
 import { phenomena } from './phenomena'
-import { Resolution } from './quality'
+import { budget, Resolution } from './quality'
+import { skyMap } from './skyMap'
 import { createStars, constellationLayer, galaxyLayer, coordinateText, skyGain } from './celestial'
 import { decode } from 'tiff'
 import type { snapshot } from './ephemeris'
@@ -29,9 +30,9 @@ const pole = new Vector3(0, 0, 1)
 const root = import.meta.env.BASE_URL + 'maps/'
 
 // Decode to a bounded GPU size. Masks contain scalar data rather than sRGB colour.
-async function load(file: string, mask = false, signal?:AbortSignal) {
+async function load(file: string, mask = false, cap=4096) {
   let texture: Texture
-  const response = await fetch(root + file,{signal,cache:'no-cache'})
+  const response = await fetch(root + file,{cache:'no-cache'})
   if (!response.ok) throw new Error(file)
   if (file.endsWith('.tif')) {
     // Deflate + horizontal prediction in the RGB ocean mask. Keep one channel.
@@ -45,10 +46,12 @@ async function load(file: string, mask = false, signal?:AbortSignal) {
     texture.minFilter = LinearMipmapLinearFilter
     texture.needsUpdate = true
   } else {
-    const bitmap = await createImageBitmap(await response.blob(), {
-      imageOrientation: 'flipY', ...(file.startsWith('2k') || file.startsWith('PIA') || file.startsWith('jpl_') || file.startsWith('milkyway-') ? {} : { resizeWidth: 4096, resizeHeight: 2048 }),
-    })
+    const blob=await response.blob()
+    const full=await createImageBitmap(blob,{imageOrientation:'flipY'})
+    const width=full.width
+    const bitmap=width<=cap?full:await resize(blob,cap).finally(()=>full.close())
     texture = new Texture(bitmap)
+    if(width>2048)texture.userData={blob,width}
     texture.flipY = false
     texture.needsUpdate = true
   }
@@ -58,14 +61,53 @@ async function load(file: string, mask = false, signal?:AbortSignal) {
   return texture
 }
 
+function resize(blob:Blob,width:number){
+  return createImageBitmap(blob,{imageOrientation:'flipY',resizeWidth:width,resizeQuality:'high'})
+}
+
+// Keep shared uniform references stable. A released or superseded decode cannot publish.
+function fit(texture:Texture,cap:number){
+  const state=texture.userData
+  if(!state.blob)return
+  const width=Math.min(state.width,cap)
+  if(state.request===width)return
+  state.request=width
+  const job=state.job=Symbol()
+  const previous=texture.image as ImageBitmap
+  if(previous.width===width)return
+  resize(state.blob,width).then(bitmap=>{
+    if(state.job!==job){bitmap.close();return}
+    texture.dispose()
+    previous.close()
+    texture.image=bitmap
+    texture.needsUpdate=true
+  }).catch(()=>{/* retain the working map until the next quality change */})
+}
+
+// Estimated mip-chain storage of loaded maps, excluding driver and framebuffer costs.
+function mapBytes(maps:(Texture|null|undefined)[]){
+  let bytes=0
+  for(const map of new Set(maps)){
+    if(!map)continue
+    const image=map.image as {width:number,height:number}
+    bytes+=map.mipmaps?.length?map.mipmaps.reduce((n,m)=>n+('data' in m?m.data.byteLength:0),0):
+      Math.ceil(image.width*image.height*(map.format===RedFormat?1:4)*4/3)
+  }
+  return bytes
+}
+
 export async function createScene(canvas: HTMLCanvasElement) {
   const renderer = new WebGLRenderer({ canvas, antialias: true })
   const scene = new Scene()
   const camera = new PerspectiveCamera(38, 1, .01, 60000)
   camera.up.copy(pole)
+  const memoryHint=(navigator as Navigator & {deviceMemory?:number}).deviceMemory
+  const quality=new Resolution()
+  try{quality.set(localStorage.getItem('spacelecture.quality')??'auto')}catch{/* private mode */}
+  let cap=budget(quality.sample(0,devicePixelRatio),renderer.capabilities.maxTextureSize,memoryHint).map
   const [day, night, cloudsMap, ocean, stars, photosphere] = await Promise.all([
-    load(bodies.Earth.file), load('2k_earth_nightmap.jpg'), load('4k_earth_clouds.webp', true),
-    load('2k_earth_specular_map.tif', true), createStars(), load(bodies.Sun.file),
+    load(bodies.Earth.file,false,cap), load('2k_earth_nightmap.jpg'), load('4k_earth_clouds.webp', true,cap),
+    load('2k_earth_specular_map.tif', true), createStars(), load(bodies.Sun.file,false,cap),
   ])
   const textures: Partial<Record<Target,Texture>> = {Earth:day,Sun:photosphere}
   // Shared shadow calculation, independent uniforms for each coordinate frame.
@@ -93,7 +135,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
   scene.add(stars)
   const drawEffects=phenomena(scene)
   const drawNames=constellationLayer(scene)
-  const galaxy=galaxyLayer(canvas,renderer.capabilities.maxTextureSize,load,u.sky)
+  const galaxy=galaxyLayer(canvas,renderer.capabilities.maxTextureSize,skyMap(renderer,canvas),u.sky)
   const readout=document.getElementById('equatorial')!
   const globe = new Mesh(new SphereGeometry(1, 192, 128), new ShaderMaterial({
     uniforms: u, fragmentShader: profile+shadowCode+moonCode+surface, vertexShader: `
@@ -151,13 +193,13 @@ export async function createScene(canvas: HTMLCanvasElement) {
   scene.add(terrain)
   let figures: Promise<Texture> | undefined
 
-
   const pending = new Map<Target,Promise<void>>()
-  const quality=new Resolution()
+  const note=document.querySelector('#quality-note')
   const small=new SphereGeometry(1,32,20)
   const medium=new SphereGeometry(1,80,48)
   const unused=new Map<Target,number>()
   function release(texture:Texture){
+    texture.userData.job=undefined
     texture.dispose()
     if(texture.image instanceof ImageBitmap)texture.image.close()
   }
@@ -167,7 +209,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     unused.delete(id)
     if(!bodies[id].file){textures[id]=day;return}
     if (!textures[id] && !pending.has(id)) {
-      pending.set(id,Promise.all([load(bodies[id].file),id==='Venus'?load('2k_venus_atmosphere.jpg'):undefined])
+      pending.set(id,Promise.all([load(bodies[id].file,false,cap),id==='Venus'?load('2k_venus_atmosphere.jpg'):undefined])
         .then(([texture,layer])=>{ textures[id]=texture; if(layer)venusClouds=layer })
         .finally(()=>pending.delete(id)))
     }
@@ -297,7 +339,13 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const gain=skyGain(up.dot(u.solarDirection.value),u.visibility.value,haze,moonlit,opaque)*(target==='Sun'?.12:1)
     u.skyGain.value=gain
     u.vivid.value=settings.vivid
-    u.detail.value=settings.detail && ratio>.75 && quality.mode!=='low'
+    const profileBudget=budget(ratio,limit,memoryHint)
+    cap=profileBudget.map
+    for(const texture of Object.values(textures))fit(texture,cap)
+    fit(cloudsMap,cap)
+    const label=Math.round(ratio*100)+'% · 지도 최대 '+cap+'px · '+(profileBudget.low?'대기 간략 · 구름 그림자 및 효과 생략':'세부 효과 설정 적용')
+    if(note&&note.textContent!==label)note.textContent=label
+    u.detail.value=settings.detail && !profileBudget.low
     u.solarPixels.value=u.solarRadius.value*h*ratio/(2*Math.tan(fov*Math.PI/360))
     u.coordinates.value=guides&&settings.coordinates
     readout.hidden=!u.coordinates.value
@@ -312,9 +360,10 @@ export async function createScene(canvas: HTMLCanvasElement) {
     star.vivid.value=settings.vivid
     star.pixelRatio.value=ratio
     drawNames(camera,h,guides&&settings.constellations)
-    galaxy(settings.galaxy,settings.ultra)
+    galaxy(settings.galaxy,settings.ultra,profileBudget.sky)
     u.galaxy.value=!!u.sky.value
     for (const key of ['air','clouds','shadow'] as const) u[key].value=settings[key]
+    if(profileBudget.low)u.shadow.value=false
     for (const key of ['equator','grid','ecliptic','figures'] as const) u[key].value=guides && settings[key]
     if (u.figures.value && !figures) {
       figures=load('constellation_figures.jpg',true)
@@ -475,7 +524,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     }
     const discPixels=h*ratio/(2*Math.tan(fov*Math.PI/360)*selected.range)
     drawEffects(nav.selected,selected.mesh,selected.uniforms.localLight.value,discPixels,
-      settings.effects&&!terrain.visible&&!nav.site&&!learning,dt)
+      settings.effects&&!profileBudget.low&&!terrain.visible&&!nav.site&&!learning,dt)
     axis.visible=guides && settings.axis && !terrain.visible
     axis.position.copy(selected.mesh.position)
     axis.scale.copy(selected.mesh.scale)
@@ -493,6 +542,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
       const {memory,render}=renderer.info
       const mesh=selected.mesh
       canvas.dataset.appearance=JSON.stringify({
+        mapBytes:mapBytes([...Object.values(textures),cloudsMap,night,ocean,venusClouds,u.sky.value,u.patterns.value]),
+        cap,earthWidth:(day.image as ImageBitmap).width,cloudWidth:(cloudsMap.image as ImageBitmap).width,cloudShadow:u.shadow.value,
         ms:frame.ms,exposure:u.exposure.value,detail:u.detail.value,drift:u.drift.value,
         wind:selected.uniforms.wind.value,diameter:selected.uniforms.discSize.value,
         segments:mesh.geometry.parameters.widthSegments,

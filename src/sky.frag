@@ -77,13 +77,13 @@ void main(){
     vec3 absorption=vec3(.012,.019,.003);
     vec3 transmission=exp(-(beta+absorption+.023)*path*airBlend);
     vec3 incident=exp(-(beta+absorption+.018)*sunlight*.53);
-    float mie=.36/pow(1.64-1.6*mu,1.5);
+    float mie=detail?.36/pow(1.64-1.6*mu,1.5):.36;
     float rayleigh=.75*(1.+mu*mu);
     float day=smoothstep(-.115,.08,elevation);
     vec3 scatter=(1.-transmission)*incident*(rayleigh+.095*mie)*day;
     float dusk=exp(-abs(elevation+.027)*19.)*exp(-h*5.);
     scatter+=vec3(.96,.205,.035)*dusk*(.14+.86*pow(max(mu,0.),5.))*airBlend;
-    scatter+=vec3(.022,.068,.22)*exp(-abs(elevation)*13.)*airBlend;
+    if(detail)scatter+=vec3(.022,.068,.22)*exp(-abs(elevation)*13.)*airBlend;
     if(body==5){
       // Dust reddens the sky while the forward lobe near the Sun stays blue.
       float sunset=exp(-abs(elevation)*8.);

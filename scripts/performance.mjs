@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 
 const lighting=process.env.LIGHT_BENCH
 const appearance=process.env.APPEARANCE_BENCH
-const dir=appearance?'reports/phase13/'+appearance:lighting?'reports/phase11/'+lighting:process.env.ORBIT_BENCH?'reports/phase10':'reports/phase9'
+const dir=appearance?'reports/phase13/'+appearance:lighting?'reports/phase11/'+lighting:process.env.ORBIT_BENCH?'reports/phase10':'reports/phase18'
 await mkdir(dir,{recursive:true})
 const server=await preview({preview:{host:'127.0.0.1',port:0}})
 const full=!!process.env.BENCH
@@ -17,6 +17,7 @@ try{
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',e=>{if(e.type()==='error')errors.push(e.text())})
+  if(!appearance&&!lighting)await page.addInitScript(()=>localStorage.setItem('spacelecture.quality','normal'))
   await page.goto(server.resolvedUrls.local[0]+'?metrics&utc=2024-04-08T18:40:01.000&range=1.06&angle=0')
   await page.waitForSelector('canvas[data-resources]')
   const report=await page.evaluate(()=>{
@@ -33,14 +34,19 @@ try{
     await page.screenshot({path:dir+'/'+name+'.png'})
     const results=report.runs[name]=[]
     for(let i=0;i<(full?3:1);i++){
-      const stats=await page.evaluate(({drag,duration})=>new Promise(resolve=>{
+      const stats=await page.evaluate(({drag,duration,search})=>new Promise(resolve=>{
         const slider=document.querySelector('#scrub')
         const data=[]
-        let start,previous
+        let start,previous,next=0,queries=0
         function sample(t){
           start??=t
           if(previous)data.push(t-previous)
           previous=t
+          if(search&&t>=next&&document.querySelector('#search-status').hidden){
+            document.querySelector('#schedule').click()
+            next=t+10000
+            queries++
+          }
           if(drag){
             slider.value=String(Math.round(10*Math.sin((t-start)/1000)))
             slider.dispatchEvent(new Event('input'))
@@ -48,11 +54,13 @@ try{
           if(t-start<duration)return requestAnimationFrame(sample)
           data.sort((a,b)=>a-b)
           const pct=p=>data[Math.floor(data.length*p)]
-          resolve({fps:data.length*1000/(t-start),p50:pct(.5),p95:pct(.95),max:data.at(-1),
+          const canvas=document.querySelector('canvas')
+          const {mapBytes,tracks}=JSON.parse(canvas.dataset.appearance)
+          resolve({mapBytes,buffers:tracks?.bytes,queries,fps:data.length*1000/(t-start),p50:pct(.5),p95:pct(.95),max:data.at(-1),
             long:data.filter(x=>x>50).length,gpu:document.querySelector('canvas').dataset.resources})
         }
         requestAnimationFrame(sample)
-      }),{duration:full?seconds*1000:1200,drag:name==='drag'})
+      }),{duration:full?seconds*1000:1200,drag:name==='drag',search:name==='events'})
       results.push(stats)
       const file=process.env.ORBIT_BENCH?'orbit':full?'benchmark':'quick'
       await writeFile(dir+'/'+file+'.json',JSON.stringify(report,null,2))
@@ -147,6 +155,23 @@ try{
       await page.selectOption('#quality','low')
       await page.keyboard.press('Escape')
       await measure('low')
+      await click('[data-panel=settings]')
+      await page.selectOption('#quality','normal')
+      await page.uncheck('#toggle-galaxy')
+      await click('[data-panel=explore]')
+      await page.selectOption('#plane','north')
+      await click('[data-region=planets]')
+      await page.waitForSelector('canvas[data-mode=fly]')
+      await page.waitForSelector('canvas[data-mode=space]')
+      await measure('planets')
+      await lesson('solar')
+      await click('[data-panel=timeline]')
+      await click('#tools summary')
+      await page.selectOption('#phenomenon','Mercury')
+      await page.selectOption('#span','30')
+      await measure('events')
+      await page.waitForSelector('#search-status',{state:'hidden'})
+      assert.ok(report.runs.events.every(run=>run.queries>0))
     }
   }
   if(appearance)await compareAppearance()

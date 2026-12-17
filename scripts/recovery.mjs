@@ -108,7 +108,7 @@ try{
   console.log('orbit retry, latest date and quality PASS')
 
   // Sample the rendered frame synchronously. A slow 8K decode must not blank the 4K sky.
-  await page.goto(server.resolvedUrls.local[0]+'?refresh=1&fixed&utc=2025-06-18T00:00:00.000&angle=0.18&range=15')
+  await page.goto(server.resolvedUrls.local[0]+'?metrics&upload='+(process.env.UPLOAD||'split')+'&refresh=1&fixed&utc=2025-06-18T00:00:00.000&angle=0.18&range=15')
   await ready()
   await page.click('[data-panel=settings]')
   await page.check('#toggle-galaxy')
@@ -123,19 +123,20 @@ try{
     probe.width=64
     probe.height=36
     const ctx=probe.getContext('2d',{willReadFrequently:true})
-    let last,baseline,min=Infinity,max=0,count=0,settled=0
+    let last,baseline,min=Infinity,max=0,long=0,count=0,settled=0
     function sample(t){
       ctx.drawImage(canvas,0,0,64,36)
       const region=ctx.getImageData(20,1,24,12).data
       let sum=0
       for(let i=1;i<region.length;i+=4)sum+=region[i]
+      if(last&&t-last>50)long++
       if(last)max=Math.max(max,t-last)
       last=t
       min=Math.min(min,sum)
       if(!count){baseline=sum;document.querySelector('#toggle-ultra').click()}
       if(canvas.dataset.galaxy==='8k')settled++
       if(++count>500||settled>=10){
-        resolve({state:canvas.dataset.galaxy,baseline,min,final:sum,max,count})
+        resolve({state:canvas.dataset.galaxy,baseline,min,final:sum,max,count,long,codec:canvas.dataset.codec,upload:canvas.dataset.upload,swap:canvas.dataset.swap})
       }else requestAnimationFrame(sample)
     }
     requestAnimationFrame(sample)

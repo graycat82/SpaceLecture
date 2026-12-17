@@ -11,7 +11,7 @@ async function verifyDist(){
     const info=await stat('dist/'+path)
     if(!info.isFile())continue
     const name=path.replaceAll('\\','/')
-    assert.match(name,/^(?:(index|credits)\.html|(?:version|stars)\.json|(?:licenses|astronomy-engine-LICENSE|d3-celestial-LICENSE)\.txt|assets\/[\w-]+\.(?:js|css)|maps\/(?:[24]k_[\w]+|PIA\d+|jpl_(?:jup|ura|mar)\d[a-z]{3}2|constellation_figures|milkyway-[48]k)\.(?:jpg|webp|tif)|orbits\/\d+\.bin)$/)
+    assert.match(name,/^(?:(index|credits)\.html|(?:version|stars)\.json|(?:licenses|astronomy-engine-LICENSE|d3-celestial-LICENSE)\.txt|Apache-2\.0\.txt|maps\/milkyway-4k\.ktx2|assets\/(?:(?:events\.worker-)?[\w-]+\.(?:js|css)|basis_transcoder-[\w-]+\.wasm)|maps\/(?:[24]k_[\w]+|PIA\d+|jpl_(?:jup|ura|mar)\d[a-z]{3}2|constellation_figures|milkyway-[48]k)\.(?:jpg|webp|tif)|orbits\/\d+\.bin)$/)
     assert.ok(info.size>0&&info.size<10000000,name)
     bytes+=info.size
     files.add(name)
@@ -19,6 +19,11 @@ async function verifyDist(){
   assert.ok(bytes<500000000)
   const required=['version.json','stars.json','index.html','credits.html',
     'licenses.txt','d3-celestial-LICENSE.txt','astronomy-engine-LICENSE.txt']
+  required.push('maps/milkyway-4k.ktx2','Apache-2.0.txt')
+  for(const pattern of [/^assets\/events\.worker-[\w-]+\.js$/,/^assets\/KTX2Loader-[\w-]+\.js$/,
+    /^assets\/basis_transcoder-[\w-]+\.js$/,/^assets\/basis_transcoder-[\w-]+\.wasm$/]){
+    assert.ok([...files].some(file=>pattern.test(file)),String(pattern))
+  }
   for(let i=0;i<72;i++)required.push('orbits/'+i+'.bin')
   for(const file of await readdir('public/maps'))required.push('maps/'+file)
   for(const name of required)assert.ok(files.has(name),name)
@@ -33,7 +38,7 @@ if(!remote)await verifyDist()
 const server=remote?null:await preview({preview:{host:'127.0.0.1',port:0}})
 const base=remote||server.resolvedUrls.local[0]
 const channel=process.env.BROWSER||(process.env.CI?'chromium':'chrome')
-const dir='reports/phase9/'+(remote?'pages':'local')+'-'+channel
+const dir='reports/phase18/'+(remote?'pages':'local')+'-'+channel
 let browser
 try{
   await mkdir(dir,{recursive:true})
@@ -43,6 +48,7 @@ try{
   const report={base,channel,version:browser.version(),errors}
   async function open(url,checkEclipse=false){
     const page=await browser.newPage({viewport:{width:1120,height:720}})
+    await page.addInitScript(()=>localStorage.setItem('spacelecture.quality','normal'))
     page.setDefaultTimeout(60000)
     page.on('pageerror',e=>errors.push(e.message))
     page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
@@ -105,9 +111,36 @@ try{
   assert.ok(await shared.isChecked('#scope'))
   await shared.screenshot({path:dir+'/shared.png'})
   await shared.close()
+  const legacy=JSON.parse(decodeURIComponent(link.split('#scene=')[1]))
+  delete legacy.pose.group
+  delete legacy.pose.pivot
+  delete legacy.display.detail
+  delete legacy.clock.horizon
+  delete legacy.clock.keep
+  const old=await open(base+'#scene='+encodeURIComponent(JSON.stringify(legacy)))
+  await old.waitForSelector('canvas[data-mode=surface]')
+  assert.equal(await old.inputValue('#instant'),'2024-04-08T18:40:01')
+  await old.close()
+  const download=page.waitForEvent('download')
+  await page.click('#png')
+  await (await download).saveAs(dir+'/export.png')
+  assert.equal((await readFile(dir+'/export.png')).readUInt32BE(16),1120)
+  await page.click('[data-panel=timeline]')
+  await page.click('#tools summary')
+  await page.selectOption('#phenomenon','solar')
+  await page.click('#schedule')
+  await page.waitForSelector('#search-status',{state:'hidden'})
+  await page.waitForSelector('#events button')
+  assert.ok([...paths].some(p=>p.includes('/events.worker-')))
+  console.log('legacy + PNG + Worker PASS')
   await page.click('[data-panel=settings]')
   await page.check('#toggle-galaxy')
   await page.waitForSelector('canvas[data-galaxy="4k"]')
+  report.codec=await page.getAttribute('canvas','data-codec')
+  if(await page.evaluate(()=>!!document.querySelector('canvas').getContext('webgl2').getExtension('EXT_texture_compression_bptc'))){
+    assert.equal(report.codec,'ktx2')
+    assert.ok([...paths].some(p=>p.endsWith('.wasm')))
+  }
   await page.check('#toggle-ultra')
   await page.waitForSelector('canvas[data-galaxy="8k"]')
   await page.uncheck('#toggle-galaxy')
@@ -128,7 +161,7 @@ try{
   await page.click('#open-lesson')
   await page.waitForSelector('canvas[data-target=Saturn][data-mode=space]')
   await page.screenshot({path:dir+'/saturn.png'})
-  for(const file of ['credits.html','licenses.txt','astronomy-engine-LICENSE.txt','d3-celestial-LICENSE.txt']){
+  for(const file of ['Apache-2.0.txt','credits.html','licenses.txt','astronomy-engine-LICENSE.txt','d3-celestial-LICENSE.txt']){
     const res=await page.request.get(base+file)
     assert.ok(res.ok(),file)
   }

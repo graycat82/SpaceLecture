@@ -91,7 +91,6 @@ async function start() {
   const [scene]=await Promise.all([createScene(canvas),orbits.prepare(initial)])
   let frame = snapshot(initial)
   const quality=el<HTMLSelectElement>('#quality')
-  try{scene.quality.set(localStorage.getItem('spacelecture.quality')??'auto')}catch{/* private mode */}
   quality.value=scene.quality.mode
   quality.onchange=()=>{
     scene.quality.set(quality.value)
@@ -112,7 +111,7 @@ async function start() {
     const mode=values.vivid?'감상 모드 · 천체와 은하수 색을 강조합니다.':'관측 모드 · J2000 고정 천구입니다.'
     const status=canvas.dataset.galaxy
     const quality=!values.galaxy?'':status==='error'?'은하수 로드 실패':status==='8k'?'은하수 8K':
-      status==='4k'?(values.ultra?'은하수 4K 대체 표시':'은하수 4K'):'은하수 로드 중'
+      status==='2k'?'은하수 2K · 절약':status==='4k'?(values.ultra?'은하수 4K 대체 표시':'은하수 4K'):'은하수 로드 중'
     el('#sky-note').textContent=(quality?quality+' · ':'')+mode+' 항성 고유운동·시차·광행차 생략. 시리우스 기준 100년 고유운동 약 134″, 연주시차 0.38″, 지구 공전 광행차 약 20″.'
     el('#effect-note').hidden=!values.effects
   }
