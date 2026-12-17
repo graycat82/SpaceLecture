@@ -8,7 +8,7 @@ type Bookmark={name:string;hash:string;solar?:string}
 const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
 
 export function library(current:()=>Lesson|undefined,open:(source:Lesson|LessonId)=>Promise<boolean>,
-  partial:(s:Lesson,pose:boolean)=>void, capture:(high:boolean)=>HTMLCanvasElement,notify:(message:string)=>void){
+  partial:(s:Lesson,pose:boolean)=>void, capture:(high:boolean)=>HTMLCanvasElement,notify:(message:string)=>void,cancelLoad:()=>void){
   const menu=get<HTMLSelectElement>('lesson')
   const ids=Object.keys(lessons) as LessonId[]
   for(const id of ids)menu.add(new Option(lessons[id].title,id))
@@ -25,8 +25,10 @@ export function library(current:()=>Lesson|undefined,open:(source:Lesson|LessonI
 
   // A tour displays each still for 10 s after loading. Any manual input stops it.
   const stop=get('stop-tour')
-  let timer=0
+  let timer=0,visitId=0
   function halt(){
+    visitId++
+    if(!stop.hidden)cancelLoad()
     stop.hidden=true
     clearTimeout(timer)
   }
@@ -37,8 +39,11 @@ export function library(current:()=>Lesson|undefined,open:(source:Lesson|LessonI
   window.addEventListener('hashchange',halt)
   document.addEventListener('visibilitychange',halt)
   get('tour').onclick=async function visit(){
+    const id=++visitId
     stop.hidden=false
-    if(!await open(choice()))return halt()
+    const ready=await open(choice())
+    if(id!==visitId)return
+    if(!ready)return halt()
     if(!stop.hidden)timer=window.setTimeout(()=>{
       menu.selectedIndex=(menu.selectedIndex+1)%ids.length
       explain()

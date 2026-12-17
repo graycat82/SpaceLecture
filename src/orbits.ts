@@ -24,6 +24,17 @@ export class OrbitStore {
     if(data.length!==length)throw Error('위성 자료 길이 오류')
     this.block={index,data}
   }
+  // Keep the live block available for rollback until the destination maps are ready.
+  // Explicit scene retries are allowed immediately, unlike the automatic draw loop.
+  checkpoint(){
+    const previous=this.block
+    this.failed=undefined
+    return ()=>{
+      this.request?.controller.abort()
+      this.request=undefined
+      this.block=previous
+    }
+  }
   // Never commit an obsolete response, even if abort arrives during decoding.
   prepare(ms:number){
     const index=indexAt(ms)

@@ -65,7 +65,7 @@ try {
   await page.fill('input[type=search]','')
   await click('[data-body=Earth]')
   await page.waitForSelector('canvas[data-target=Earth]')
-  await key('Tab')
+  await key('m')
   assert.ok(await page.locator('main.minimal').count())
   await key('Escape')
   await click('[data-panel=settings]')

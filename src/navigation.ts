@@ -387,7 +387,7 @@ export class Navigation {
     if (direction.lengthSq()) {
       this.cancel()
       const fast=keys.has('ShiftLeft')||keys.has('ShiftRight')
-      const slow=keys.has('ControlLeft')||keys.has('ControlRight')
+      const slow=keys.has('KeyZ')||keys.has('ControlLeft')||keys.has('ControlRight')
       const step=dt*this.velocity(f)*(slow ? .1 : fast ? 8 : 1)
       direction.clampLength(0,1).multiplyScalar(step)
       if(this.site) this.walk(direction.x,direction.y,direction.z)

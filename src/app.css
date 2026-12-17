@@ -145,6 +145,7 @@ canvas[aria-busy=true] { opacity:.55; cursor:progress }
 /* One compact control for lessons, local scenes and exports. */
 nav [data-panel=library] { width:auto; padding:0 12px; font-size:13px; gap:7px }
 #library { width:358px; scrollbar-width:thin }
+#cancel-load { position:sticky; top:0; z-index:1; background:#19364b; margin-bottom:8px }
 #library h3 { border-top:var(--line); margin:18px 0 10px; padding-top:14px; font-size:14px }
 #library :is(input:not([type=checkbox]),select) { background:#09121f; border:var(--line); border-radius:9px; width:100%; padding:9px; min-width:0 }
 #library button { flex-shrink:0; height:36px; font-size:13px }

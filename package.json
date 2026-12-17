@@ -7,6 +7,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run --dir tests --pool=threads --disableConsoleIntercept",
     "preview": "vite preview",
+    "verify:transitions": "node scripts/transitions.mjs",
     "verify:projection": "node scripts/projection.mjs",
     "verify:events": "node scripts/events.mjs",
     "verify:tools": "node scripts/tools.mjs",

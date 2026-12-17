@@ -149,7 +149,9 @@ export function controls(canvas:HTMLCanvasElement,nav:Navigation,close:()=>void,
     p.x=e.clientX
     p.y=e.clientY
   }
-  canvas.onlostpointercapture=canvas.onpointercancel=e=>{points.delete(e.pointerId)}
+  // A cancelled gesture must not leave a parallel stick or lift contact latched.
+  window.addEventListener('pointercancel',reset)
+  canvas.onlostpointercapture=e=>{points.delete(e.pointerId)}
   canvas.onpointerup=e=>{
     const p=points.get(e.pointerId)
     points.delete(e.pointerId)

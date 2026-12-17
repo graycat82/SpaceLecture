@@ -42,7 +42,7 @@
       <nav>
         <button data-panel="library" data-icon="bookmark" aria-label="관측 장면"><span>관측 장면</span></button>
         <button id="study" aria-pressed="false" title="학습용 크기 확대">실제 비율</button>
-        <button id="minimal" data-icon="minimal" title="최소 표시" aria-label="최소 표시"></button>
+        <button id="minimal" data-icon="minimal" title="최소 표시 (M)" aria-keyshortcuts="M" aria-label="최소 표시"></button>
         <button id="hide" data-icon="eye" title="전체 숨김 (H)" aria-label="전체 숨김"></button>
         <button data-panel="settings" data-icon="settings" title="표시 설정" aria-label="표시 설정"></button>
       </nav>
@@ -76,6 +76,7 @@
     </section>
     <section id="library" hidden>
       <h2>관측 장면</h2>
+      <button id="cancel-load" hidden>장면 불러오기 취소</button>
       <select id="lesson" aria-label="교육용 장면"></select>
       <p id="lesson-meta"></p>
       <p id="lesson-note"></p>
@@ -114,7 +115,7 @@
       <p>낮은 해상도에서는 세부 음영이 생략됩니다. 구름의 흐름과 대적점 위치는 모사한 모습입니다.</p>
       <p id="effect-note" hidden>실측과 무관한 연출입니다. 실제 비율로 천체에 접근하면 태양 홍염, 지구 밤의 극광, 이오 화산과 엔셀라두스 분출을 볼 수 있습니다.</p>
       <label><input type="checkbox" id="showSolar" checked>현지 태양시</label>
-      <p class="desktop">드래그 · 시선　휠 · 속도<br>WASD · 이동　Q / E · 하강 / 상승<br>Shift / Ctrl · 가속 / 정밀 이동<br>F / G · 초점 / 이동　Esc · 취소<br>H · 숨김　L / O · 이름 / 궤도<br>I / T · 정보 / 시간　Space · 재생</p>
+      <p class="desktop">드래그 · 시선　휠 · 속도<br>WASD · 이동　Q / E · 하강 / 상승<br>Shift / Z · 가속 / 정밀 이동<br>F / G · 초점 / 이동　Esc · 취소<br>H · 숨김　M · 최소 표시<br>J / R · 착륙 / 복귀　L / O · 이름 / 궤도<br>I / T · 정보 / 시간　Space · 재생</p>
       <a href="credits.html" target="_blank" rel="noopener">지도 출처와 이용 조건 ↗</a>
     </section>
     <section id="info" hidden>

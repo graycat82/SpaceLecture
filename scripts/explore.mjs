@@ -58,7 +58,7 @@ await checkSystems(async({page,click,key,panel,wait,read,shot,open,show})=>{
   await page.waitForTimeout(140)
   assert.equal((await read()).tracks.ids.length,0)
   await key('Escape')
-  await key('Tab')
+  await key('m')
   assert.ok(await page.locator('main.minimal').count())
   await key('Escape')
   await click('#study')

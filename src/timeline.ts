@@ -20,7 +20,7 @@ export type ClockState={
   horizon?:Horizon // v1 links without this field use the legacy upper flag.
 }
 
-export function timeline(initial:number, stopped:boolean, notify:(s:string)=>void) {
+export function timeline(initial:number, stopped:boolean, notify:(s:string)=>void, onSeek:()=>void) {
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
   const input=get<HTMLInputElement>('instant')
   const rate=get<HTMLSelectElement>('rate')
@@ -58,7 +58,8 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     get('fast').hidden=paused||speed()<86400
   }
   const toggle=()=>playback(!paused)
-  function seek(ms:number,rule=clock.rule) {
+  function seek(ms:number,rule=clock.rule,restoring=false) {
+    if(!restoring)onSeek()
     panel.stop()
     edited=true
     if(rule&&!accepts(rule,ms,direction)){rule=undefined;notify('범위를 벗어나 시간 규칙을 해제했습니다.')}
@@ -188,7 +189,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       get<HTMLInputElement>('showSolar').checked=state.solar
       keep.checked=state.keep??false
       clock=new SimulationClock(ms,performance.now(),0)
-      seek(ms,state.rule)
+      seek(ms,state.rule,true)
       fields()
     },
     selectWatch(id:SceneTarget){

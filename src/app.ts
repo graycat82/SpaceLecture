@@ -167,7 +167,7 @@ async function start() {
     el(key in surfaceOptions?'#guide-controls':'#switches').append(label)
   }
 
-  const time=timeline(initial,params.has('utc'),notify)
+  const time=timeline(initial,params.has('utc'),notify,interrupt)
   let lost=false
   let last=performance.now()
   // Resource pressure is temporary. Keep the user's saved preference for the next visit.
@@ -205,16 +205,27 @@ async function start() {
   const angle=params.has('angle')&&Number.isFinite(Number(params.get('angle')))?Number(params.get('angle')):undefined
   const nav=new Navigation(frame,initialTarget,angle,Math.max(1.06,Math.min(90,Number(params.get('range'))||approachRange(initialTarget))))
   if(!shared)await scene.prepare(initialTarget)
-  let revision=0
+  // A single owner coordinates navigation and whole-scene changes. Date edits
+  // invalidate pending work but leave already running flights under manual control.
+  let pending:AbortController|undefined
+  let opening=false
+  function interrupt(){
+    pending?.abort()
+    pending=undefined
+  }
+  function begin(){
+    interrupt()
+    time.cancelSearch()
+    resetInput()
+    return pending=new AbortController()
+  }
   const held=new Set<string>()
   // History contains poses, not a second clock. Bookmarks still own their UTC.
   const back=el<HTMLButtonElement>('#back-view')
   const paths=el<HTMLSelectElement>('#paths')
   const plane=el<HTMLSelectElement>('#plane')
   const history:{scene:Lesson;quality:string;plane:string}[]=[]
-  function remember(){
-    if(nav.flight||opening||orbitRequest)return
-    const scene=current()
+  function remember(scene=nav.flight||opening||orbitRequest?undefined:current()){
     if(!scene)return
     history.push({scene,quality:quality.value,plane:plane.value})
     if(history.length>24)history.shift()
@@ -222,7 +233,7 @@ async function start() {
   }
   back.onclick=async()=>{
     const entry=history.at(-1)
-    if(!entry||opening||orbitRequest)return
+    if(!entry)return
     if(await open(entry.scene,true)){
       history.pop()
       back.disabled=!history.length
@@ -241,8 +252,8 @@ async function start() {
     button.onclick=()=>{
       const goal=overview(frame,nav.selected,button.dataset.region as Region,plane.value as Plane,canvas.clientWidth/canvas.clientHeight)
       if(!goal)return
+      interrupt()
       remember()
-      revision++
       held.clear()
       nav.show(frame,goal)
       setPaths(goal.group)
@@ -253,7 +264,7 @@ async function start() {
   const free=el<HTMLButtonElement>('#free'),pivot=el<HTMLButtonElement>('#pivot')
   function cameraMode(enabled:boolean){
     if(nav.pivot!==enabled||nav.tracking)remember()
-    revision++
+    interrupt()
     nav.orbitMode(frame,enabled)
     panel()
     canvas.focus()
@@ -274,20 +285,19 @@ async function start() {
     pivot.setAttribute('aria-pressed',String(nav.pivot))
     free.setAttribute('aria-pressed',String(!nav.pivot&&!nav.site))
   }
-  let preparing=0
   function cancel(){
-    revision++
+    interrupt()
+    resetInput()
     nav.cancel()
     nav.pin=undefined
   }
   async function action(id:Target,kind:'fly'|'focus'|'track'){
     panel()
     canvas.focus()
-    const token=++revision
-    preparing=token
+    const job=begin()
     try{
-      await scene.prepare(id)
-      if(token!==revision)return
+      await scene.prepare(id,job.signal)
+      if(job!==pending)return
       remember()
       nav.pin=undefined
       if(kind==='fly') nav.fly(frame,id)
@@ -296,14 +306,15 @@ async function start() {
         if(nav.center(frame,id).length()>1000*bodies[id].radius)
           notify(compact.matches?'천체 정보에서 선택 천체로 이동하세요.':'먼 거리에서는 천체가 작게 보입니다. G 키로 접근하세요.')
       }
-    }catch{if(token===revision)notify('천체 지도를 불러오지 못했습니다. 다시 시도하세요.')}
-    finally{if(preparing===token)preparing=0}
+    }catch{if(job===pending)notify('천체 지도를 불러오지 못했습니다. 다시 시도하세요.')}
+    finally{if(job===pending)pending=undefined}
   }
   el('#center').onclick=()=>action(nav.selected,'fly')
   el('#cancel').onclick=cancel
-  el('#land').onclick=()=>{remember();nav.land(frame);canvas.focus()}
+  el('#cancel-load').onclick=interrupt
+  el('#land').onclick=()=>{interrupt();resetInput();remember();nav.land(frame);canvas.focus()}
   const scope=el<HTMLInputElement>('#scope')
-  el('#return').onclick=()=>{remember();nav.leave();canvas.focus()}
+  el('#return').onclick=()=>{interrupt();resetInput();remember();nav.leave();canvas.focus()}
   function aim(instant=frame.ms,crossing=false){
     if(orbitRequest || !nav.site || nav.anchor==='Sun')return
     const ms=instant
@@ -334,6 +345,7 @@ async function start() {
   const form=el<HTMLFormElement>('#site')
   form.onsubmit=e=>{
     e.preventDefault()
+    interrupt()
     const data=new FormData(form)
     nav.pin={lat:Number(data.get('lat'))*Math.PI/180,lon:Number(data.get('lon'))*Math.PI/180,height:floorHeight(nav.anchor)}
     panel()
@@ -353,7 +365,7 @@ async function start() {
     const hit=scene.pick(nav,x,y)
     if(hit&&hit!=='Sun'&&!nav.pin)notify('원반이 너무 작습니다. 선택 천체로 접근한 뒤 지점을 다시 선택하세요.')
     if(hit==='Sun')notify('태양은 외부 관측만 가능합니다.')
-  },()=>{revision++},()=>toggleMode(!!ui.hidden))
+  },interrupt,()=>toggleMode(!!ui.hidden))
   resetInput=()=>{input.reset();held.clear()}
   window.addEventListener('resize',resetInput)
   window.onblur=()=>held.clear()
@@ -361,33 +373,34 @@ async function start() {
   document.addEventListener('focusin',e=>{if(e.target!==canvas)held.clear()})
   window.onkeyup=e=>held.delete(e.code)
   window.onkeydown=e=>{
+    // Leave composition, browser accelerators, and native focus traversal alone.
+    if(!loading.hidden||e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
     if(e.key==='Escape'){
+      resetInput()
+      // Stop a pending load first. Otherwise close overlays before stopping flight.
       if(ui.hidden)toggleMode(true)
+      else if(pending){interrupt();panel()}
+      else if(orbitRequest){time.seek(frame.ms);panel()}
       else if(document.querySelector('section:not([hidden])'))panel()
       else if(ui.classList.contains('minimal'))toggleMode(false)
-      else if(nav.flight||nav.tracking||nav.pin)cancel()
       else cancel()
       canvas.focus()
       return
     }
-    if(e.altKey||e.metaKey||e.repeat)return
-    if(e.target instanceof Element && e.target.matches('input:not([type=checkbox]),select,textarea'))return
-    if(e.code==='Tab' && e.target===canvas && !ui.hidden){
-      e.preventDefault()
-      toggleMode(false)
-      return
-    }
-    if(['ShiftLeft','ShiftRight','ControlLeft','ControlRight'].includes(e.code)){
+    if(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.matches('input:not([type=checkbox]),select,textarea')))return
+    if(e.target instanceof HTMLInputElement&&e.code!=='KeyH')return
+    if(e.code==='KeyM'&&!ui.hidden){toggleMode(false);return}
+    if(e.code==='KeyJ'&&nav.pin){el('#land').click();return}
+    if(e.code==='KeyR'&&nav.site){el('#return').click();return}
+    if(['ShiftLeft','ShiftRight','KeyZ'].includes(e.code)){
       held.add(e.code)
       return
     }
     if(['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE'].includes(e.code)){
-      if(e.ctrlKey && e.target!==canvas)return
       e.preventDefault()
-      revision++
+      interrupt()
       held.add(e.code)
     }
-    if(e.ctrlKey)return
     if(e.code==='KeyH')toggleMode(true)
     if(e.code==='Space'){
       if(e.target instanceof Element && e.target.matches('button,input,summary'))return
@@ -400,7 +413,10 @@ async function start() {
     if(e.code==='KeyO')el('#toggle-orbit').click()
     if(!ui.hidden && (e.code==='KeyI'||e.code==='KeyT')){
       ui.classList.remove('minimal')
-      el('[data-panel='+(e.code==='KeyI'?'info':'timeline')+']').click()
+      const info=e.code==='KeyI'
+      el('[data-panel='+(info?'info':'timeline')+']').click()
+      if(info&&!form.hidden&&!el('#info').hidden)form.querySelector('input')?.focus()
+      if(!info&&!el('#timeline').hidden)el('#instant').focus()
     }
   }
 
@@ -409,7 +425,6 @@ async function start() {
   const messages={fly:'접근 중',land:'착륙 중',return:'궤도로 복귀 중'}
   let previous=''
   let orbitRequest:Promise<void>|undefined
-  let opening=false
   function current():Lesson|undefined{
     if(opening||orbitRequest||canvas.hasAttribute('aria-busy')||nav.flight){
       notify('장면 로딩과 이동이 끝난 후 다시 시도하세요.')
@@ -424,20 +439,36 @@ async function start() {
 
   // Load the matching orbit block before replacing the clock and camera together.
   async function open(source:Lesson|LessonId,previousView=false){
-    if(opening)return false
-    if(!previousView && loading.hidden)remember()
-    time.cancelSearch()
+    const job=begin()
+    const saved=!previousView&&loading.hidden&&!nav.flight&&!orbitRequest?current():undefined
+    const rollback=orbits.checkpoint()
+    orbitRequest=undefined
     opening=true
-    revision++
-    resetInput()
+    time.wait(true,frame.ms)
     canvas.setAttribute('aria-busy','true')
+    if(!el('#stop-tour').hidden)panel()
+    el('#cancel-load').hidden=false
+    el('#status').textContent='관측 장면 준비 중…'
+    el('#cancel').hidden=false
+    // Abort synchronously so a new request starts from the last good frame.
+    function finish(){
+      opening=false
+      el('#cancel-load').hidden=true
+      previous=''
+      canvas.removeAttribute('aria-busy')
+      time.wait(false,frame.ms)
+    }
+    job.signal.addEventListener('abort',()=>{rollback();finish()},{once:true})
     try{
       const item=typeof source==='string'?lessons[source]:undefined
       const ms=previousView?frame.ms:typeof source==='string'?lessons[source].ms:source.ms
       await orbits.prepare(ms)
+      if(job!==pending)return false
       const next=snapshot(ms)
       const s=typeof source==='string'?preset(source,next):source
-      await scene.prepareView(next,s.pose,s.clock.watch)
+      await scene.prepareView(next,s.pose,s.clock.watch,job.signal)
+      if(job!==pending)return false
+      if(saved)remember(saved)
       frame=next
       nav.restore(s.pose)
       if(!previousView)time.restore(s.clock,ms)
@@ -463,15 +494,17 @@ async function start() {
       ui.hidden=false
       ui.classList.remove('minimal')
       canvas.focus()
+      pending=undefined
+      finish()
       notify(previousView?'이전 시점 · 현재 시각 유지':reduced?'장치 한도에 맞춰 은하수를 4K로 조정했습니다.':
         item?item.title+' · 재생 ×'+item.rate:'저장한 시각을 복원했습니다. 재생으로 시작하세요.')
       return true
     }catch{
-      notify('장면 자료를 불러오지 못했습니다. 다시 시도하세요.')
+      if(job===pending){
+        interrupt()
+        notify('장면 자료를 불러오지 못했습니다. 다시 선택해 주세요.')
+      }
       return false
-    }finally{
-      opening=false
-      canvas.removeAttribute('aria-busy')
     }
   }
 
@@ -493,12 +526,14 @@ async function start() {
   const guide=createGuide()
   const bookmarks=library(current,open,(saved,pose)=>{
     if(!pose){time.seek(saved.ms);notify('저장 날짜 적용 · 일시정지');return}
+    interrupt()
     const live=current()
     if(live)void open({...live,pose:saved.pose,fov:saved.fov,clock:{...live.clock,watch:saved.clock.watch}},true)
       .then(ok=>{if(ok)notify('저장 위치 적용 · 현재 시각 유지')})
-  },capture,notify)
+  },capture,notify,interrupt)
   window.addEventListener('hashchange',()=>{
     const s=decode(location.hash)
+    if(!loading.hidden){if(s)interrupt();return}
     if(s)void open(s)
     else notify('잘못된 장면 또는 지원하지 않는 버전입니다.')
   })
@@ -559,7 +594,7 @@ async function start() {
     const info=nav.site?'고도  '+km(nav.site.height)+(bodies[nav.anchor].giant?'　구름층 추정':'　근경 추정'):'고도  '+km(Math.max(0,height))+
       (id==='Moon'?'　위상 '+(phase*100).toFixed(1)+'%':'')
     const cloud=bodies[nav.anchor].giant
-    const waiting=preparing!==0&&preparing===revision
+    const waiting=!!pending
     const status=waiting?'천체 지도 준비 중…':nav.flight?(cloud && nav.flight.type==='land'?'구름층 접근 중':messages[nav.flight.type]):point?
       (cloud?'구름층 위 관측':nav.site?bodies[nav.anchor].name+' 표면':'착륙 지점')+'　'+degrees(point.lat)+' / '+degrees(point.lon):
       nav.pivot?(compact.matches?'중심 회전 · 핀치로 거리 조절':'중심 회전 · 휠로 거리 조절'):(nav.tracking?'추적 중':'자유 비행')+'　'+km(nav.velocity(frame))+'/s'
@@ -597,14 +632,24 @@ async function start() {
     }
     requestAnimationFrame(draw)
   }
-  if(shared&&!await open(shared)){
-    recover('공유 장면의 관측 자료를 받지 못했습니다. 연결을 확인한 후 다시 시도하세요.')
-    return
-  }
+  // A URL can change even before the initial shared scene has finished loading.
+  let startScene=shared
+  do{
+    const hash=location.hash
+    const latest=decode(hash)
+    if(latest)startScene=latest
+    const ok=!startScene||await open(startScene)
+    if(hash!==location.hash)continue
+    if(!ok){
+      recover('공유 장면의 관측 자료를 받지 못했습니다. 연결을 확인한 후 다시 시도하세요.')
+      return
+    }
+    break
+  }while(true)
   ui.hidden=false
   loading.hidden=true
   canvas.focus()
-  if(!shared)notify(invalid?'잘못된 장면 또는 지원하지 않는 버전입니다. 기본 화면을 엽니다.':compact.matches?'스틱으로 이동 · 드래그로 시선 변경 · 탭으로 지점 선택':'H · 화면 숨김　드래그 · 시선　클릭 · 착륙 지점')
+  if(!startScene)notify(invalid?'잘못된 장면 또는 지원하지 않는 버전입니다. 기본 화면을 엽니다.':compact.matches?'스틱으로 이동 · 드래그로 시선 변경 · 탭으로 지점 선택':'H · 화면 숨김　드래그 · 시선　클릭 · 착륙 지점')
   requestAnimationFrame(draw)
 }
 start().catch(error=>{

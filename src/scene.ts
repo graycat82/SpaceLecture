@@ -32,9 +32,9 @@ const pole = new Vector3(0, 0, 1)
 const root = import.meta.env.BASE_URL + 'maps/'
 
 // Decode to a bounded GPU size. Masks contain scalar data rather than sRGB colour.
-async function load(file: string, mask = false, cap=4096) {
+async function load(file: string, mask = false, cap=4096,signal?:AbortSignal) {
   let texture: Texture
-  const response = await fetch(root + file,{cache:'no-cache'})
+  const response = await fetch(root + file,{cache:'no-cache',signal})
   if (!response.ok) throw new Error(file)
   if (file.endsWith('.tif')) {
     // Deflate + horizontal prediction in the RGB ocean mask. Keep one channel.
@@ -201,7 +201,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
   scene.add(terrain)
   let figures: Promise<Texture> | undefined
 
-  const pending = new Map<Target,Promise<void>>()
+  type MapJob={controller:AbortController;result:Promise<void>;users:Set<AbortSignal>;resident:boolean}
+  const pending=new Map<Target,MapJob>()
   const note=document.querySelector('#quality-note')
   const small=new SphereGeometry(1,32,20)
   const medium=new SphereGeometry(1,80,48)
@@ -213,20 +214,52 @@ export async function createScene(canvas: HTMLCanvasElement) {
   }
   const retryAt=new Map<Target,number>()
   let venusClouds:Texture|undefined
-  function prepare(id: Target) {
+  // The active view and multiple commands can share one decode. Only abandon
+  // an exclusive request. Late completions cannot replace a newer job.
+  function prepare(id:Target,owner?:AbortSignal){
     unused.delete(id)
     if(!bodies[id].file){textures[id]=day;return}
-    if (!textures[id] && !pending.has(id)) {
-      pending.set(id,Promise.all([load(bodies[id].file,false,cap),id==='Venus'?load('2k_venus_atmosphere.jpg'):undefined])
-        .then(([texture,layer])=>{ textures[id]=texture; if(layer)venusClouds=layer })
-        .finally(()=>pending.delete(id)))
+    if(textures[id])return
+    let job=pending.get(id)
+    if(!job){
+      const controller=new AbortController()
+      const {signal}=controller
+      const files=[bodies[id].file]
+      if(id==='Venus')files.push('2k_venus_atmosphere.jpg')
+      const result=Promise.allSettled(files.map(file=>load(file,false,cap,signal))).then(parts=>{
+        const maps=parts.flatMap(p=>p.status==='fulfilled'?[p.value]:[])
+        const failure=parts.find(p=>p.status==='rejected')
+        if(signal.aborted||failure){
+          maps.forEach(release)
+          if(failure)throw failure.reason
+          return
+        }
+        textures[id]=maps[0]
+        if(maps[1])venusClouds=maps[1]
+      }).finally(()=>{
+        if(pending.get(id)===job)pending.delete(id)
+      })
+      job={controller,result,users:new Set(),resident:false}
+      pending.set(id,job)
     }
-    return pending.get(id)
+    if(!owner)job.resident=true
+    else if(!job.users.has(owner)){
+      const task=job
+      task.users.add(owner)
+      owner.addEventListener('abort',()=>{
+        task.users.delete(owner)
+        if(!task.resident&&!task.users.size&&pending.get(id)===task){
+          pending.delete(id)
+          task.controller.abort()
+        }
+      },{once:true})
+    }
+    return job.result
   }
 
   // An eclipse is misleading if the Sun appears before the foreground disc.
   // Determine the required maps at the destination, before changing the live camera.
-  function prepareView(frame:Frame,pose:ReturnType<Navigation['pose']>,watch:Target){
+  function prepareView(frame:Frame,pose:ReturnType<Navigation['pose']>,watch:Target,signal:AbortSignal){
     const {anchor,selected,site}=pose
     const required=new Set<Target>([anchor,selected])
     if(site)required.add(watch)
@@ -237,7 +270,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
       const sun=apparentSun(frame,anchor,eye).sub(eye)
       for(const id of maskAt(frame,anchor,eye,sun).blockers)required.add(id)
     }
-    return Promise.all(Array.from(required,prepare))
+    return Promise.all(Array.from(required,id=>prepare(id,signal)))
   }
 
   function requestMap(id:Target){
@@ -292,7 +325,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
     // Never render an unobscured photosphere while an occulting map is pending.
     for(const id of masks){
       if(textures[id])continue
-      if(!pending.has(id) && performance.now()>=(retryAt.get(id)??0))requestMap(id)
+      if(pending.has(id))prepare(id)
+      else if(performance.now()>=(retryAt.get(id)??0))requestMap(id)
       return
     }
     // Bend visible discs towards the zenith near the terrestrial horizon.
@@ -493,6 +527,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
         }
       }
       // Offscreen targets load on demand, or earlier when selected for approach.
+      if(needed&&pending.has(id))prepare(id)
       if (!textures[id] && !pending.has(id) && performance.now()>=(retryAt.get(id)??0)) {
         if(needed)
           requestMap(id)
