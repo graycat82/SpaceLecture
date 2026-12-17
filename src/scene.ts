@@ -1,7 +1,7 @@
 import { resource } from './resource'
 import {
   BackSide, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter,
-  Line, LineBasicMaterial, Matrix4, Mesh, PerspectiveCamera, RedFormat,
+  Line, LineBasicMaterial, MathUtils, Matrix4, Mesh, PerspectiveCamera, RedFormat,
   RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, Texture, Vector3,
   WebGLRenderer,
 } from 'three'
@@ -134,7 +134,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     exposure: { value: 1.2 }, drift: { value: 0 }, radiusSin: { value: 0 },
     center: { value: new Vector3() }, light: { value: new Vector3() }, sunlight: { value: new Vector3() },
     solarDirection: { value: new Vector3() }, solarRadius: { value: 0 },
-    airBlend: { value: 0 }, zenith: { value: new Vector3() },
+    airBlend: { value: 0 }, sunBloom: { value: 0 }, zenith: { value: new Vector3() },
     localLight: { value: new Vector3() },
     air: { value: true }, clouds: { value: true }, shadow: { value: true },
     equator: { value: false }, grid: { value: false }, ecliptic: { value: false },
@@ -366,6 +366,11 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const altitude=site?.height??(range-1)*bodies[target].radius
     u.airBlend.value=settings.air && !['Moon','Sun','Mercury','Pluto'].includes(target) && (!isSatellite(target)||target==='Titan')
       ? Math.exp(-Math.max(0,altitude)/(bodies[target].giant?180:target==='Venus'||target==='Titan'?60:17)) : 0
+    // Share daylight glare across the sky and photosphere. Preserve the limb
+    // near the horizon, in telescope views and as the solar disc is covered.
+    u.sunBloom.value=site && target==='Earth' ? u.airBlend.value
+      *MathUtils.smoothstep(up.dot(u.solarDirection.value),.01,.18)
+      *MathUtils.smoothstep(fov,3,38)*u.visibility.value**2 : 0
     const phase=(1-selected.center.clone().normalize().dot(
       frame.centers.Sun.clone().sub(frame.centers[nav.selected]).normalize()))/2
     // Dark adaptation is slower than the response to returning sunlight.

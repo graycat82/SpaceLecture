@@ -4,7 +4,7 @@ varying vec3 normalEye;
 varying vec3 toEye;
 uniform sampler2D surface, nightMap, cloudsMap, oceanMap;
 uniform vec3 sunlight, localLight, planetAxis, prime;
-uniform float wind,discSize;
+uniform float wind,discSize,sunBloom;
 uniform vec3 viewLocal;
 uniform bool detail,vivid;
 
@@ -179,7 +179,7 @@ void main(){
     }
     color*=irradiance;
   }else{
-    color=photosphere(facing);
+    color=photosphere(facing)+vec3(4.,4.,3.7)*sunBloom;
   }
   if(body!=2){
     float indirect=reflectedLight(offsetEye,n);

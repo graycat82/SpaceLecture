@@ -2,7 +2,7 @@ varying vec3 direction;
 uniform sampler2D sky, patterns;
 uniform float skyGain;
 uniform bool coordinates, vivid, galaxy, figures, air, ecliptic;
-uniform float radiusSin, exposure,solarPixels;
+uniform float radiusSin, exposure,solarPixels,sunBloom;
 uniform bool detail;
 uniform vec3 solarPole;
 uniform vec3 center, light;
@@ -40,9 +40,14 @@ void main(){
   if(ecliptic) color += vec3(.78,.35,.09)*(1.-smoothstep(.0004,.0014,abs(plane)));
   vec3 radial = ray-center*dot(ray,center);
   float d = max(0.,length(radial)/radiusSin-1.);
+  float bloom=0.;
   if(dot(ray,solarDirection)>0.){
     vec3 radialSun=ray-solarDirection*dot(ray,solarDirection);
     float d=max(0.,length(radialSun)/solarRadius-1.);
+    // Add a compact white core and softer forward scatter after sky attenuation.
+    if(sunBloom>0. && d<32.){
+      bloom=sunBloom*(3.8*exp(-1.65*d)+.62*exp(-.22*d));
+    }
     // Project onto a stable solar tangent frame, independent of camera roll.
     vec3 x=cross(solarDirection,solarPole);
     if(dot(x,x)<.00001)x=cross(solarDirection,vec3(1,0,0));
@@ -107,6 +112,7 @@ void main(){
     float lit=.009+.991*visibility;
     color=color*transmission*(1.-.995*day*airBlend*lit)+scatter*lit;
   }
+  color+=vec3(1.,.96,.85)*bloom;
   gl_FragColor = vec4(1.-exp(-color*exposure),1.);
   #include <colorspace_fragment>
 }
