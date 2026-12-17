@@ -1,9 +1,9 @@
 import {Vector3} from 'three'
 import {KM_PER_AU} from 'astronomy-engine'
-import {bodies,parentOf,type SceneTarget} from './display'
+import {bodies,catalog,parentOf,type SceneTarget} from './display'
 import type {Frame} from './navigation'
 import {apparentCenter} from './apparent'
-import {maskAt} from './occultation'
+import {discUnion,maskAt,type Disc} from './occultation'
 
 export const flux=(km:number)=>1361*(KM_PER_AU/km)**2
 
@@ -36,24 +36,95 @@ export function ringLight(id:SceneTarget,origin:Vector3,sun:Vector3){
   return {radius,transmission:Math.exp(-ringDepth(id,radius)/Math.abs(slope))}
 }
 
-// Illustrative effective reflectances for a single diffuse bounce. Phase and
-// illumination are evaluated at the reflector centre; receiver distance and
-// incidence are evaluated at each surface point. Power is relative to 1 AU.
-export function reflector(id:SceneTarget){
-  return id==='Earth'?'Moon':id==='Moon'?'Earth':parentOf(id)==='Jupiter'?'Jupiter':undefined
+// Full-phase coefficients. Legacy effective values and NASA geometric
+// albedos, their limitations and the supported directions are in phase25.md.
+const albedo={Earth:.3,Moon:.12,Mars:.170,Jupiter:.5,Saturn:.499,Uranus:.488,Neptune:.442}
+type Source=keyof typeof albedo
+export function reflector(id:SceneTarget):Source|undefined{
+  if(id==='Earth')return 'Moon'
+  const primary=parentOf(id)
+  if(Object.hasOwn(albedo,primary))return primary as Source
+}
+
+// The second light path only traverses the local system. Build its candidate
+// lists once, then clip nearer sibling silhouettes against the parent's disc.
+const children=new Map<SceneTarget,SceneTarget[]>()
+for(const id of catalog){
+  const source=reflector(id)
+  if(!source)continue
+  if(!children.has(source))children.set(source,[])
+  children.get(source)!.push(id)
+}
+function clearPath(frame:Frame,id:SceneTarget,source:Source,ray:Vector3){
+  const family=children.get(source)!
+  if(family.length===1)return 1
+  const range=ray.length(),angular=Math.asin(bodies[source].radius/range)
+  const axis=ray.clone().normalize(),b=new Vector3()
+  const east=new Vector3(0,0,1)
+  if(Math.abs(axis.z)>.99)east.set(1,0,0)
+  east.cross(axis).normalize()
+  const north=axis.clone().cross(east)
+  const discs:Disc[]=[]
+  for(const other of family){
+    if(other===id)continue
+    b.subVectors(frame.centers[other],frame.centers[id])
+    const d=b.length()
+    if(d>=range||b.dot(axis)<=0)continue
+    const r=Math.asin(bodies[other].radius/d)
+    const separation=axis.angleTo(b)
+    if(separation>=angular+r)continue
+    const a=Math.atan2(b.dot(north),b.dot(east))
+    discs.push({x:Math.cos(a)*separation/angular,y:Math.sin(a)*separation/angular,r:r/angular})
+  }
+  return discs.length?1-discUnion(discs):1
+}
+
+// Analytic Lambert sphere phase. Incidence on the reflector is integrated
+// here. The receiving surface cosine and inverse square are applied later.
+export function phaseFactor(angle:number){
+  if(angle>=Math.PI)return 0
+  return Math.max(0,Math.min(1,(Math.sin(angle)+(Math.PI-angle)*Math.cos(angle))/Math.PI))
+}
+type Bounce={position:Vector3;power:number}
+const cache=new WeakMap<Frame,ReturnType<typeof field>>()
+function field(frame:Frame,sun:Vector3){
+  const illumination=new Map<Source,{light:Vector3;power:number}>()
+  const receivers=new Map<SceneTarget,Bounce>()
+  function get(id:SceneTarget){
+    const source=reflector(id)
+    if(!source)return
+    const saved=receivers.get(id)
+    if(saved)return saved
+    const centre=frame.centers[source]
+    let incident=illumination.get(source)
+    if(!incident){
+      const light=sun.clone().sub(centre)
+      const visible=1-maskAt(frame,source,centre,apparentCenter(frame,source,'Sun').clone().sub(centre)).fraction
+      incident={light,power:flux(light.length())/1361*visible*albedo[source]}
+      illumination.set(source,incident)
+    }
+    const ray=centre.clone().sub(frame.centers[id])
+    const phase=phaseFactor(incident.light.angleTo(ray.clone().negate()))
+    const power=incident.power*phase*clearPath(frame,id,source,ray)*(bodies[source].radius/bodies[id].radius)**2
+    const value={position:ray.divideScalar(bodies[id].radius),power}
+    receivers.set(id,value)
+    return value
+  }
+  return {get,get sources(){return illumination.size},get pairs(){return receivers.size}}
+}
+
+// Snapshots are immutable. Ground, globe and readings reuse the same result
+// even while a paused camera moves. Custom Sun vectors bypass the cache.
+export function reflections(frame:Frame){
+  let result=cache.get(frame)
+  if(!result){
+    result=field(frame,frame.centers.Sun)
+    cache.set(frame,result)
+  }
+  return result
 }
 export function bounce(frame:Frame,id:SceneTarget,sun:Vector3){
-  const source=reflector(id)
-  if(!source)return
-  const centre=frame.centers[source]
-  const light=sun.clone().sub(centre)
-  const position=centre.clone().sub(frame.centers[id]).divideScalar(bodies[id].radius)
-  const phase=light.angleTo(position.clone().negate())
-  const lambert=(Math.sin(phase)+(Math.PI-phase)*Math.cos(phase))/Math.PI
-  const albedo={Earth:.3,Moon:.12,Jupiter:.5}[source]
-  const visible=1-maskAt(frame,source,centre,apparentCenter(frame,source,'Sun').clone().sub(centre)).fraction
-  const power=flux(light.length())/1361*visible*albedo*lambert*(bodies[source].radius/bodies[id].radius)**2
-  return {position,power}
+  return (sun===frame.centers.Sun?reflections(frame):field(frame,sun)).get(id)
 }
 
 // Quadrature over a representative Saturn ring at 1.8 radii, total effective
@@ -77,12 +148,12 @@ export function reflectedFlux(frame:Frame,id:SceneTarget,sun:Vector3,origin:Vect
   const p=origin.clone().divideScalar(bodies[id].radius)
   const source=bounce(frame,id,sun)
   if(source){
-    const d=source.position.applyMatrix3(frame.rotation[id].clone().transpose()).sub(p)
+    const d=source.position.clone().applyMatrix3(frame.rotation[id].clone().transpose()).sub(p)
     return 1361*source.power*Math.max(0,normal.dot(d))/d.length()**3
   }
   if(id==='Saturn'){
     const light=sun.clone().sub(frame.centers[id]).applyMatrix3(frame.rotation[id].clone().transpose())
     return flux(light.length())*ringBounce(p,normal,light)
   }
-  return 0
+  return undefined
 }

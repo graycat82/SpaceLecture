@@ -21,7 +21,7 @@ import { localAxes } from './observer'
 import { sightline } from './apparent'
 import { apparentSun, flux } from './observation'
 import { blockerCenter, candidates, maskAt } from './occultation'
-import { bounce, ringLight } from './lighting'
+import { reflections, ringLight } from './lighting'
 import shadowCode from './shadow.glsl?raw'
 import ground from './ground.frag?raw'
 import surface from './surface.frag?raw'
@@ -291,7 +291,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     return nav.pick(presented.frame,ray,presented.discs)
   }
 
-  let blend=0
+  let blend=0,adaptedSky:number|undefined
   function draw(frame: Frame, nav: Navigation, settings: Settings, guides: boolean, dt: number, fixedExposure=false, field=38, learning=false, outputRatio?:number) {
     const w=canvas.clientWidth, h=canvas.clientHeight
     const ratio=Math.min(outputRatio??quality.sample(dt,devicePixelRatio),limit/w,limit/h)
@@ -366,8 +366,13 @@ export async function createScene(canvas: HTMLCanvasElement) {
       ? Math.exp(-Math.max(0,altitude)/(bodies[target].giant?180:target==='Venus'||target==='Titan'?60:17)) : 0
     const phase=(1-selected.center.clone().normalize().dot(
       frame.centers.Sun.clone().sub(frame.centers[nav.selected]).normalize()))/2
-    const goal=target==='Sun'?1:1.64-.52*phase
-    u.exposure.value=fixedExposure?1.25:goal+(u.exposure.value-goal)*Math.exp(-dt*4)
+    // Dark adaptation is slower than the response to returning sunlight.
+    // Use the physical solar disc, independent of the learning scale.
+    const eclipse=1-u.visibility.value
+    const glare=Math.min(1,u.solarRadius.value*12)*u.visibility.value
+    const goal=target==='Sun'?1:Math.min(1.64,1.64-.52*phase+.19*eclipse-.09*glare)
+    const response=goal>u.exposure.value?2.4:4.6
+    u.exposure.value=fixedExposure?1.25:goal+(u.exposure.value-goal)*Math.exp(-dt*response)
     const days=frame.ms/86400000
     u.drift.value=(days*.022)%1
     // Night adaptation depends on local solar altitude, eclipse and lunar phase.
@@ -376,7 +381,12 @@ export async function createScene(canvas: HTMLCanvasElement) {
       ? Math.max(0,moon.normalize().dot(up))*(1-moon.dot(u.solarDirection.value))*.5 : 0
     const haze=site?u.airBlend.value:0
     const opaque=target==='Titan'||target==='Venus'
-    const gain=skyGain(up.dot(u.solarDirection.value),u.visibility.value,haze,moonlit,opaque)*(target==='Sun'?.12:1)
+    const sky=skyGain(up.dot(u.solarDirection.value),u.visibility.value,haze,moonlit,opaque)
+      *(target==='Sun'?.12:1-.58*glare)
+    // Fixed captures must not depend on the preceding view or frame rate.
+    if(fixedExposure || adaptedSky===undefined || opaque&&site)adaptedSky=sky
+    else adaptedSky+=(sky-adaptedSky)*(1-Math.exp(-dt*(sky>adaptedSky?1.65:6)))
+    const gain=adaptedSky
     u.skyGain.value=gain
     u.vivid.value=settings.vivid
     const profileBudget=budget(ratio,limit,memoryHint)
@@ -431,11 +441,12 @@ export async function createScene(canvas: HTMLCanvasElement) {
       }
     }
 
+    const indirect=reflections(frame)
     function illuminate(uniforms:ReturnType<typeof lighting>,id:Target,transform:Matrix4){
       if(id==='Sun')return
       const unit=bodies[id].radius
       shadowInputs(uniforms,id,transform,1)
-      const reflected=bounce(frame,id,sun)
+      const reflected=indirect.get(id)
       if(reflected)uniforms.bouncePos.value.copy(reflected.position).applyMatrix4(transform)
       if(id==='Saturn'||isSatellite(id))uniforms.prime.value.set(1,0,0).applyMatrix3(frame.rotation[id]).applyMatrix4(transform)
       const power=flux(frame.centers[id].distanceTo(frame.centers.Sun))/1361
@@ -542,7 +553,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
       mesh.quaternion.setFromRotationMatrix(new Matrix4().setFromMatrix3(frame.rotation[id])
         .multiply(new Matrix4().makeRotationX(Math.PI/2)))
       uniforms.surface.value=textures[id] ?? day
-      illuminate(uniforms,id,camera.matrixWorldInverse)
+      // Unloaded or fully replaced globes need no lighting work. Rings
+      // can still be visible from the surface of their parent.
+      if(mesh.visible||ring)illuminate(uniforms,id,camera.matrixWorldInverse)
       const light=sun.clone().sub(frame.centers[id]).normalize()
       uniforms.planetAxis.value.copy(pole).applyMatrix3(frame.rotation[id]).transformDirection(camera.matrixWorldInverse)
       if(id==='Venus' && venusClouds)uniforms.cloudsMap.value=venusClouds
@@ -597,6 +610,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
         mapBytes:mapBytes([...Object.values(textures),cloudsMap,night,ocean,venusClouds,u.sky.value,u.patterns.value]),
         cap,earthWidth:(day.image as ImageBitmap).width,cloudWidth:(cloudsMap.image as ImageBitmap).width,cloudShadow:u.shadow.value,
         fov,projection:selected.mesh.position.clone().project(camera).toArray(),scale:selectedScale,
+        reflectors:indirect.sources,pairs:indirect.pairs,skyGain:gain,visibility:u.visibility.value,
         pin:nav.pin,ms:frame.ms,exposure:u.exposure.value,detail:u.detail.value,drift:u.drift.value,
         wind:selected.uniforms.wind.value,diameter:selected.uniforms.discSize.value,
         segments:mesh.geometry.parameters.widthSegments,

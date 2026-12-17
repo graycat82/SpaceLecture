@@ -57,6 +57,9 @@ void main(){
       float plume=sin(5.*angle+.47*sin(13.*angle+1.4*d));
       float filaments=sin(89.*angle+.8*sin(33.*angle)+d*5.);
       corona*=1.+nearMix*(.19*plume+.058*filaments);
+      // Longer equatorial streamers align to the same projected solar pole.
+      float fan=pow(abs(cos(angle+.1*plume)),4.);
+      corona+=nearMix*(.022+.16*(1.-opaqueVisibility))*fan*streamers*exp(-1.38*d);
       corona+=nearMix*.071*pow(abs(plume),9.)*exp(-d*6.);
     }
     color += mix(vec3(.84,.93,1.),vec3(1.,.42,.095),opaqueVisibility)*corona;

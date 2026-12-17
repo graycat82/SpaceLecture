@@ -49,6 +49,8 @@ vec3 earth(vec3 base,float day,float facing,float incidence,float blocked,vec3 n
   if(air){
     float rim=pow(1.-facing,3.);
     float sunset=exp(-abs(incidence+.028)*26.);
+    // Long slant paths: a narrow blue fringe over a broader amber terminator.
+    if(detail)color+=direct*rim*rim*(vec3(.038,.18,.35)*dusk+vec3(.52,.14,.035)*sunset);
     color+=direct*(vec3(.038,.24,.68)*(rim*1.08+.025)*(.018+.982*dusk)
       +vec3(.52,.122,.024)*sunset*(.022+rim));
   }
@@ -68,7 +70,7 @@ vec3 rocky(vec3 base,float day){
   return base*(1.+grazing*clamp(dot(ramp,vec3(1.4)),-.48,.52));
 }
 
-vec3 weather(vec3 base){
+vec3 weather(vec3 base,float incidence){
   float lat=mapUV.y-.5;
   if(body==4 && clouds){
     float shear=detail?.006*sin(24.*lat+6.2831853*wind):0.;
@@ -89,6 +91,18 @@ vec3 weather(vec3 base){
       base*=1.+.035*sin(240.*lat+2.*sin(6.2831853*uv.x));
     }
   }
+  if((body==6 || body==7) && detail && clouds){
+    // Directional optical depth: sample the upper belts up-sun. Filter
+    // fine structure on small discs, keeping the global map underneath.
+    float turn=6.2831853*(mapUV.x+wind);
+    float belts=body==7?118.:86.;
+    vec3 q=vec3(cos(turn)*7.,sin(turn)*7.,lat*belts+sin(5.*turn)*.13);
+    float upper=strata(q);
+    float shade=strata(q+.34*localLight/max(.34,incidence));
+    float amount=smoothstep(52.,300.,discSize)*(body==7?.63:1.);
+    base*=1.+amount*(.25*(upper-.5)-.19*(shade-.5));
+    base=mix(base,vec3(.98,.91,.8),amount*.23*smoothstep(.57,.89,upper));
+  }
   if(body==8 || body==9){
     base=body==8?mix(base,vec3(.39,.72,.76),.42):mix(base,vec3(.105,.33,.48),.47);
     if(detail && clouds){
@@ -106,7 +120,9 @@ vec3 weather(vec3 base){
 }
 
 vec3 photosphere(float facing){
-  float limb=.36+.64*pow(facing,.77);
+  // Broadband quadratic limb profile, normalised at disc centre.
+  float edge=1.-clamp(facing,0.,1.);
+  float limb=1.-edge*(.48+.19*edge);
   float intensity=.6+.72*texture2D(surface,mapUV).r;
   if(detail){
     // Solid noise stays attached to the rotating Sun, even at the UV seam.
@@ -143,7 +159,7 @@ void main(){
       +lunarLight(blocked,day));
   }else if(body>=3){
     if(body==3)base=rocky(base,day);
-    if(body>=4 && body<=9)base=weather(base);
+    if(body>=4 && body<=9)base=weather(base,incidence);
     if(body==10){
       // The unobserved southern cap is black in New Horizons PIA20658.
       if(mapUV.y<.37 && base.r<.002)base=vec3(.07,.085,.1)*(.6+.4*step(.5,fract((mapUV.x+mapUV.y)*90.)));
@@ -157,7 +173,9 @@ void main(){
     }
     if(air && body>=4 && body<=9){
       vec3 haze=body==5?vec3(.52,.17,.05):body>=8?vec3(.21,.54,.72):vec3(.66,.54,.35);
-      color+=haze*pow(max(0.,1.-facing),3.)*smoothstep(-.12,.32,incidence)*.43;
+      float rim=pow(max(0.,1.-facing),3.);
+      if(detail)rim*=.86+.68*rim;
+      color+=haze*rim*smoothstep(-.12,.32,incidence)*.43*trans*(1.-blocked);
     }
     color*=irradiance;
   }else{

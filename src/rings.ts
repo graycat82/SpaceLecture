@@ -55,7 +55,14 @@ export function makeRing(id:Target,light:Record<string,{value:unknown}>) {
           light+=forward*(.25+.92*exp(-tau*2.));
           float resolved=1.-smoothstep(.001,.006,footprint);
           light*=1.+resolved*(.09*sin(1480.*r)+.065*sin(923.*r));
-          if(body!=7)light*=vivid?3.:1.65;
+          if(body==7){
+            // Broad forward scattering and subtle opposition brightening.
+            // Only modulate colour, never optical depth or transmission.
+            float phase=clamp(dot(towardEye,sun),-1.,1.);
+            float band=sin(574.*r+.32*sin(87.*r));
+            tint*=1.+vec3(.07,.053,.036)*resolved*band;
+            light+=.28*pow(max(0.,-phase),4.)*exp(-tau)+.22*diffuse*pow(max(0.,phase),36.);
+          }else light*=vivid?3.:1.65;
         }
         if(vivid)tint*=body==7?vec3(1.1,1.,.92):vec3(.87,1.06,1.24);
         vec3 rgb=tint*(.025+shadow*light)*brightness;

@@ -36,6 +36,7 @@
     "verify:motion": "node scripts/motion.mjs",
     "verify:landmarks": "node scripts/landmarks.mjs",
     "verify:atlas": "node scripts/atlas.mjs",
+    "verify:reflections": "node scripts/reflections.mjs",
     "verify:lighting": "node scripts/lighting.mjs",
     "verify:geometry": "node scripts/geometry.mjs",
     "verify:performance": "node scripts/performance.mjs",
