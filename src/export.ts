@@ -60,7 +60,17 @@ export async function download(image:HTMLCanvasElement,s:Lesson,details:boolean)
   const file=new Blob([png.slice(0,-12),attribution(),png.slice(-12)],{type:'image/png'})
   const a=document.createElement('a')
   a.href=URL.createObjectURL(file)
-  a.download='SpaceLecture-'+selected+'-'+s.ms+'.png'
-  a.click()
-  setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+  const preview=document.querySelector<HTMLImageElement>('#preview')!
+  // Touch browsers can also save from the preview if a download is suppressed.
+  const supported=typeof a.download==='string'
+  if(!supported||matchMedia('(pointer:coarse)').matches){
+    if(preview.src)URL.revokeObjectURL(preview.src)
+    preview.src=a.href
+    preview.hidden=false
+    preview.scrollIntoView({block:'nearest'})
+  }else setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+  if(supported){
+    a.download='SpaceLecture-'+selected+'-'+s.ms+'.png'
+    a.click()
+  }
 }

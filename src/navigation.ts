@@ -358,15 +358,20 @@ export class Navigation {
     }))*.65)*this.speed
   }
 
-  update(f: Frame,dt: number,keys: Set<string>,seek=false) {
+  update(f: Frame,dt: number,keys: Set<string>,seek=false,stick?:{x:number;y:number;lift:number}) {
     const input=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b))
     const direction=new Vector3(input('KeyD','KeyA'),input('KeyE','KeyQ'),input('KeyW','KeyS'))
+    if(stick){
+      direction.x+=stick.x
+      direction.y+=stick.lift
+      direction.z-=stick.y
+    }
     if (direction.lengthSq()) {
       this.cancel()
       const fast=keys.has('ShiftLeft')||keys.has('ShiftRight')
       const slow=keys.has('ControlLeft')||keys.has('ControlRight')
       const step=dt*this.velocity(f)*(slow ? .1 : fast ? 8 : 1)
-      direction.normalize().multiplyScalar(step)
+      direction.clampLength(0,1).multiplyScalar(step)
       if(this.site) this.walk(direction.x,direction.y,direction.z)
       else {
         direction.z*=-1

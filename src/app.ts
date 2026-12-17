@@ -12,6 +12,8 @@ import { observe, refraction, flux, solarMask } from './observation'
 import { timeline } from './timeline'
 import { Navigation, surfacePoint, targets, approachRange, floorHeight } from './navigation'
 import './app.css'
+import './mobile.css'
+import {compact,controls,layout} from './controls'
 import { decode, lessons, preset, type Lesson, type LessonId } from './lesson'
 import { library } from './library'
 import { exportRatio } from './export'
@@ -60,10 +62,21 @@ function panel(id = '') {
   for (const section of document.querySelectorAll('section')) section.hidden = section.id !== id
   for (const button of document.querySelectorAll<HTMLElement>('[data-panel]'))
     button.setAttribute('aria-expanded', String(button.dataset.panel === id))
-  if (id === 'search') el('input[type=search]').focus()
+  if(id){
+    resetInput()
+    if(compact.matches)el('#hint').textContent=''
+  }
+  if (id === 'search'&&!compact.matches) el('input[type=search]').focus()
 }
 
+let resetInput=()=>{}
+let tipTimer=0
 function toggleMode(hide: boolean) {
+  resetInput()
+  const tip=el('#restore-tip')
+  clearTimeout(tipTimer)
+  tip.hidden=!compact.matches||!hide||ui.hidden
+  if(!tip.hidden)tipTimer=window.setTimeout(()=>{tip.hidden=true},2500)
   panel()
   if (hide) ui.hidden = !ui.hidden
   else ui.classList.toggle('minimal')
@@ -103,6 +116,15 @@ async function start() {
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-panel]')) {
     const id=button.dataset.panel!
     button.onclick = () => panel(el('#'+id).hidden ? id : '')
+  }
+  const refreshLayout=layout(()=>toggleMode(true))
+  for(const section of document.querySelectorAll('section')){
+    const close=document.createElement('button')
+    close.className='touch close'
+    close.textContent='×'
+    close.setAttribute('aria-label','패널 닫기')
+    close.onclick=()=>{panel();canvas.focus()}
+    section.prepend(close)
   }
   el('#hide').onclick = () => toggleMode(true)
   el('#minimal').onclick = () => toggleMode(false)
@@ -146,13 +168,28 @@ async function start() {
 
   const time=timeline(initial,params.has('utc'),notify)
   let lost=false
+  let last=performance.now()
+  // Resource pressure is temporary. Keep the user's saved preference for the next visit.
+  function conserve(){
+    if(!compact.matches)return
+    scene.quality.set('low')
+    quality.value='low'
+  }
+  // Orbit downloads already retry automatically. Do not reload or lose the active site.
+  window.addEventListener('offline',()=>{
+    conserve()
+    notify('연결이 끊겼습니다. 미수신 궤도는 연결 후 다시 불러옵니다.')
+  })
+  window.addEventListener('online',()=>notify('연결 복구 · 표시 설정에서 품질을 변경할 수 있습니다.'))
   document.addEventListener('visibilitychange',()=>{
+    last=performance.now()
     time.suspend(lost)
     if(!document.hidden)void compatible().catch(()=>notify('연결을 확인하세요. 버전 확인에 실패했습니다.'))
   })
   canvas.addEventListener('webglcontextlost',event=>{
     event.preventDefault()
     lost=true
+    conserve()
     time.suspend(true)
     recover('그래픽 연결이 끊겨 관측을 정지했습니다. 복구를 기다리거나 다시 불러오세요.')
   })
@@ -236,6 +273,7 @@ async function start() {
     pivot.setAttribute('aria-pressed',String(nav.pivot))
     free.setAttribute('aria-pressed',String(!nav.pivot&&!nav.site))
   }
+  let preparing=0
   function cancel(){
     revision++
     nav.cancel()
@@ -245,6 +283,7 @@ async function start() {
     panel()
     canvas.focus()
     const token=++revision
+    preparing=token
     try{
       await scene.prepare(id)
       if(token!==revision)return
@@ -254,9 +293,10 @@ async function start() {
       else {
         nav.focus(frame,id,kind==='track')
         if(nav.center(frame,id).length()>1000*bodies[id].radius)
-          notify('먼 거리에서는 천체가 작게 보입니다. G 키로 접근하세요.')
+          notify(compact.matches?'천체 정보에서 선택 천체로 이동하세요.':'먼 거리에서는 천체가 작게 보입니다. G 키로 접근하세요.')
       }
-    }catch{notify('천체 지도를 불러오지 못했습니다. 다시 시도하세요.')}
+    }catch{if(token===revision)notify('천체 지도를 불러오지 못했습니다. 다시 시도하세요.')}
+    finally{if(preparing===token)preparing=0}
   }
   el('#center').onclick=()=>action(nav.selected,'fly')
   el('#cancel').onclick=cancel
@@ -307,34 +347,12 @@ async function start() {
     canvas.focus()
   }
 
-  // A click selects a fixed point, while a drag only changes the view.
-  let press:{x:number;y:number}|undefined
-  canvas.onpointerdown=e=>{
-    panel()
-    canvas.focus()
-    press={x:e.clientX,y:e.clientY}
-    canvas.setPointerCapture(e.pointerId)
-  }
-  canvas.onpointermove=e=>{
-    if(!canvas.hasPointerCapture(e.pointerId))return
-    if(press && Math.hypot(e.clientX-press.x,e.clientY-press.y)<4)return
-    press=undefined
-    revision++
-    nav.turn(e.movementX*.004,e.movementY*.004)
-  }
-  canvas.onpointerup=e=>{
-    if(!press)return
-    press=undefined
-    const hit=nav.pick(frame,scene.ray(e.clientX,e.clientY),scene.displayScale)
+  const input=controls(canvas,nav,()=>panel(),(x,y)=>{
+    const hit=nav.pick(frame,scene.ray(x,y),scene.displayScale)
     if(hit==='Sun')notify('태양은 외부 관측만 가능합니다.')
-  }
-  canvas.ondblclick=()=>{if(nav.pin)el('#land').click()}
-  canvas.onwheel=e=>{
-    if(e.ctrlKey)return
-    e.preventDefault()
-    if(nav.pivot){nav.zoom(2**(Math.sign(e.deltaY)/4));return}
-    nav.speed=Math.max(.05,Math.min(1000,nav.speed*2**(-Math.sign(e.deltaY)/2)))
-  }
+  },()=>{revision++},()=>toggleMode(!!ui.hidden))
+  resetInput=()=>{input.reset();held.clear()}
+  window.addEventListener('resize',resetInput)
   window.onblur=()=>held.clear()
   document.addEventListener('visibilitychange',()=>held.clear())
   document.addEventListener('focusin',e=>{if(e.target!==canvas)held.clear()})
@@ -386,7 +404,6 @@ async function start() {
   const km=(value:number)=>value<1?(value*1000).toFixed(1)+' m':Math.round(value).toLocaleString('ko-KR')+' km'
   const degrees=(v:number)=>(v*180/Math.PI).toFixed(5)+'°'
   const messages={fly:'접근 중',land:'착륙 중',return:'궤도로 복귀 중'}
-  let last=performance.now()
   let previous=''
   let orbitRequest:Promise<void>|undefined
   let opening=false
@@ -409,7 +426,7 @@ async function start() {
     time.cancelSearch()
     opening=true
     revision++
-    held.clear()
+    resetInput()
     canvas.setAttribute('aria-busy','true')
     try{
       const item=typeof source==='string'?lessons[source]:undefined
@@ -483,8 +500,9 @@ async function start() {
     else notify('잘못된 장면 또는 지원하지 않는 버전입니다.')
   })
   function draw(now:number){
-    if(opening||lost){requestAnimationFrame(draw);return}
-    const dt=Math.max(0,Math.min(.08,(now-last)/1000))
+    if(opening||lost){last=now;requestAnimationFrame(draw);return}
+    // Finish pending orbit changes while suspended, without advancing a flight.
+    const dt=document.hidden?0:Math.max(0,Math.min(.08,(now-last)/1000))
     last=now
     const ms=time.at(now)
     const request=orbits.prepare(ms)
@@ -502,7 +520,8 @@ async function start() {
     }
     if(orbitRequest){orbitRequest=undefined;canvas.removeAttribute('aria-busy')}
     if(ms!==frame.ms)frame=snapshot(ms)
-    nav.update(frame,dt,held,time.takeEdit())
+    nav.update(frame,dt,held,time.takeEdit(),input.axis)
+    refreshLayout(nav)
     if(!nav.site && scope.checked)scope.checked=false
     const view=render(dt)
     // An occluder texture may still be pending after the orbit block arrives.
@@ -537,9 +556,10 @@ async function start() {
     const info=nav.site?'고도  '+km(nav.site.height)+(bodies[nav.anchor].giant?'　구름층 추정':'　근경 추정'):'고도  '+km(Math.max(0,height))+
       (id==='Moon'?'　위상 '+(phase*100).toFixed(1)+'%':'')
     const cloud=bodies[nav.anchor].giant
-    const status=nav.flight?(cloud && nav.flight.type==='land'?'구름층 접근 중':messages[nav.flight.type]):point?
+    const waiting=preparing!==0&&preparing===revision
+    const status=waiting?'천체 지도 준비 중…':nav.flight?(cloud && nav.flight.type==='land'?'구름층 접근 중':messages[nav.flight.type]):point?
       (cloud?'구름층 위 관측':nav.site?bodies[nav.anchor].name+' 표면':'착륙 지점')+'　'+degrees(point.lat)+' / '+degrees(point.lon):
-      nav.pivot?'중심 회전 · 휠로 거리 조절':(nav.tracking?'추적 중':'자유 비행')+'　'+km(nav.velocity(frame))+'/s'
+      nav.pivot?(compact.matches?'중심 회전 · 핀치로 거리 조절':'중심 회전 · 휠로 거리 조절'):(nav.tracking?'추적 중':'자유 비행')+'　'+km(nav.velocity(frame))+'/s'
     const viewKey=[id,mode,info,status,learning,Math.floor(ms/1000),values.names,values.numbers,ui.className].join('|')
     if(previous!==viewKey){
       previous=viewKey
@@ -570,7 +590,7 @@ async function start() {
       form.hidden=id==='Sun'||id!==nav.anchor||!!nav.site||!!nav.flight
       el('#land').hidden=!nav.pin
       el('#return').hidden=!nav.site
-      el('#cancel').hidden=!(nav.flight||nav.tracking||nav.pin)
+      el('#cancel').hidden=!(waiting||nav.flight||nav.tracking||nav.pin)
     }
     requestAnimationFrame(draw)
   }
@@ -581,7 +601,7 @@ async function start() {
   ui.hidden=false
   loading.hidden=true
   canvas.focus()
-  if(!shared)notify(invalid?'잘못된 장면 또는 지원하지 않는 버전입니다. 기본 화면을 엽니다.':'H · 화면 숨김　드래그 · 시선　클릭 · 착륙 지점')
+  if(!shared)notify(invalid?'잘못된 장면 또는 지원하지 않는 버전입니다. 기본 화면을 엽니다.':compact.matches?'스틱으로 이동 · 드래그로 시선 변경 · 탭으로 지점 선택':'H · 화면 숨김　드래그 · 시선　클릭 · 착륙 지점')
   requestAnimationFrame(draw)
 }
 start().catch(error=>{

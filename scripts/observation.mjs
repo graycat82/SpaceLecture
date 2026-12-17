@@ -107,9 +107,11 @@ try {
   // Compare the dark lunar interior with the bright inner corona on the actual frame.
   const pixels=await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>{
     const gl=document.querySelector('canvas').getContext('webgl2')
-    const rgba=new Uint8Array(140*4)
-    gl.readPixels(960,540,140,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba)
-    resolve([rgba[0],Math.max(...rgba.filter((v,i)=>i>=400&&i%4===0))])
+    // Keep the original 100–139 CSS pixel band even under adaptive resolution.
+    const scale=gl.drawingBufferWidth/1920
+    const rgba=new Uint8Array(Math.round(140*scale)*4)
+    gl.readPixels(gl.drawingBufferWidth>>1,gl.drawingBufferHeight>>1,rgba.length/4,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba)
+    resolve([rgba[0],Math.max(...rgba.filter((v,i)=>i>=4*Math.round(100*scale)&&i%4===0)),scale])
   })))
   console.log('disc / corona',pixels)
   assert.ok(pixels[0]<55 && pixels[1]>95)

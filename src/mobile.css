@@ -1,0 +1,109 @@
+.touch,#pilot { display:none }
+#preview { width:100%; margin-top:12px; border-radius:12px }
+#restore-tip { position:fixed; inset:12% auto auto 50%; transform:translateX(-50%); width:max-content; max-width:92vw; background:#091725e6; border-radius:16px; padding:10px; pointer-events:none }
+@media (pointer:coarse), (max-width:760px) {
+  :root {
+    --left:max(10px,env(safe-area-inset-left));
+    --right:max(10px,env(safe-area-inset-right));
+    --top:max(8px,env(safe-area-inset-top));
+    --bottom:max(8px,env(safe-area-inset-bottom));
+    --edge:12px
+  }
+  main,canvas { height:100dvh }
+  header button,#read-time { -webkit-tap-highlight-color:transparent }
+  main button:active { background:#224461; border-color:#98d8ff85 }
+  main { background:linear-gradient(#02081299,transparent 32%,transparent 68%,#02081288) }
+  .touch { display:block }
+  .desktop,.brand,header button span,#minimal,#name small,.minimal #pilot { display:none }
+  header { inset:var(--top) var(--right) auto var(--left); justify-content:space-between; gap:4px }
+  header nav { display:contents }
+  header button,header nav button[data-panel],#back-view { width:44px; min-width:44px; padding:0 }
+  main button,main label,main summary,main select,main input:not([type=checkbox]),#retry { min-height:44px!important }
+  main button { height:auto; min-width:44px }
+  main input:not([type=checkbox]),main select { font-size:16px; min-width:0; max-width:100% }
+  main section {
+    position:fixed; inset:calc(var(--view-top,0px) + var(--top)) var(--right) auto auto;
+    width:min(390px,calc(100vw - var(--left) - var(--right)))!important;
+    max-width:none; max-height:calc(var(--view-height,100dvh) - var(--top) - var(--bottom));
+    overscroll-behavior:contain; overflow-wrap:anywhere; padding:14px; background:#0a1422f7;
+    border-color:#83c8ff45; box-shadow:0 8px 48px #0009; scrollbar-width:thin
+  }
+  section .close { position:sticky; top:0; z-index:3; float:right; font-size:22px; padding:0; background:#192b3b }
+  section h2 { display:flex; align-items:center; min-height:44px; margin-bottom:12px }
+  section .row { flex-wrap:wrap }
+  #screen { display:grid; margin:10px 0 }
+  #settings .desktop {display:none}
+  #search input { width:calc(100% - 52px); height:44px }
+  #results div { display:grid; grid-template-columns:repeat(3,1fr); border-bottom:var(--line); padding-bottom:8px }
+  #results button[data-body] { grid-column:1/-1; white-space:normal; height:auto; padding:6px }
+  #results button[data-action] { padding:0; font-size:14px }
+  #library .row #label { flex:1; width:50% }
+  #library button,#bookmarks button { height:auto; padding:6px 9px }
+  #library #send-link { width:100%; margin:6px 0 }
+  #info dl,#readings { grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) }
+  #timeline :is(select,button,input) { min-width:0; max-width:100% }
+  #timeline button { min-width:44px; padding:4px 8px }
+  #timeline #scrub { margin-top:8px }
+  #time-inputs { display:grid; grid-template-columns:44px minmax(0,1fr) auto auto; gap:6px; margin-bottom:16px }
+  #time-inputs #instant { grid-column:1/-1; grid-row:1; width:100%; text-align:center }
+  #time-inputs :is(input,select) { background:#112235; border:var(--line); border-radius:9px; padding:4px }
+  #time-inputs #rate { grid-area:2/2 }
+  #time-inputs #zone { grid-area:2/3 }
+  #time-inputs #custom { grid-column:1/-1; width:100% }
+  #time-inputs #reverse[aria-pressed=true] { background:#29536b }
+  #time-inputs #now { display:flex; grid-area:2/4 }
+  #timeline #unit { flex:1; width:auto }
+  #timeline .row:has(#unit) { flex-wrap:nowrap }
+  #timeline .row:has(#unit) button { flex:0 0 56px }
+  #clock { width:max-content; max-width:calc(100vw - var(--left) - var(--right)); bottom:var(--bottom); flex-wrap:nowrap; gap:0; padding:3px; background:#081523ef }
+  #clock #play { border-radius:14px; color:#a9e4ff; background:#193850 }
+  #clock #read-time { font-size:13px; padding:0 9px; white-space:normal; overflow-wrap:anywhere }
+  #read-time:after { content:'⌃'; color:#9cdaff }
+  #clock:has(#solar:not([hidden])) { display:grid; grid-template-columns:auto 1fr; text-align:center }
+  #clock:has(#solar:not([hidden])) #play { grid-row:1/3 }
+  #clock:has(#solar:not([hidden])) #read-time { padding-bottom:12px }
+  #solar { position:static; transform:none; font-size:11px; background:none; border:0; padding:0; margin-top:-15px; pointer-events:none }
+  main:has(section:not([hidden])) #hint { top:var(--top); bottom:auto; max-width:calc(100vw - 125px) }
+  main:has(section:not([hidden])) #clock { visibility:hidden }
+  #fast,#hint { top:calc(var(--top) + 148px); max-width:90vw; width:max-content; white-space:normal; font-size:12px; text-align:center }
+  #fast { border-radius:12px }
+  #hint { z-index:4; background:#173347ee }
+  #stop-tour { top:calc(var(--top) + 52px); right:var(--right); z-index:1 }
+  #selection { inset:calc(var(--top) + 52px) var(--right) auto var(--left); max-width:none }
+  #name,h1,#numbers { display:inline; font-size:13px; margin:0 }
+  #name h1 { font-size:18px; letter-spacing:0; margin-right:8px }
+  #status { font-size:12px; line-height:1.4 }
+  #selection .row { flex-wrap:wrap; margin-top:5px; gap:4px }
+  #selection button { height:auto; font-size:13px; padding:0 9px }
+  #selection [data-panel=info] { font-size:0; gap:0 }
+  #pilot { display:block; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
+  #pilot button { touch-action:none; background:#0e213699; border-color:#b0dfff55; color:#cef2ff; font-size:21px; padding:0 }
+  #adjust output { font-size:12px; letter-spacing:-.02em }
+  #pilot button:active { background:#28597b }
+  #pilot #stick { position:absolute; left:var(--left); bottom:calc(var(--bottom) + 76px); width:92px; height:92px; border-radius:50%; background:radial-gradient(#82d8ff1a,#1729437a); box-shadow:inset 0 0 0 10px #87cef712 }
+  #stick i { width:36px; height:36px; border-radius:50%; background:#92dcff6b; border:1px solid #bceaff99; pointer-events:none }
+  #lift,#adjust { position:absolute; right:var(--right); bottom:calc(var(--bottom) + 76px); display:flex; gap:5px; align-items:center }
+  #lift { flex-direction:column }
+  #adjust { right:calc(var(--right) + 51px); font-size:12px; color:#b8dcf8; text-shadow:0 1px 4px black }
+  #stick i:before { content:''; display:block; width:8px; height:8px; margin:13px; border-radius:50%; background:#d5f3ff }
+  #pilot.pivot :is(#stick,#lift) { display:none }
+  #pilot.pivot #adjust { right:var(--right) }
+  main:has(section:not([hidden])) :is(#pilot,#selection,#locations,#fast) { display:none }
+  main:has(section:not([hidden])) header { visibility:hidden }
+  #locations button { min-height:30px!important; padding:0 6px }
+  #loading { max-width:94vw; white-space:normal }
+}
+@media (orientation:portrait) and (max-width:767px) {
+  main section { inset:auto var(--right) calc(100% - var(--view-height,100dvh) - var(--view-top,0px) + var(--bottom)) var(--left);
+    width:auto!important; max-height:min(76dvh,calc(var(--view-height,100dvh) - var(--top) - var(--bottom))); border-radius:21px }
+}
+@media (max-height:480px) and (orientation:landscape) {
+  #pilot #stick { width:76px; height:76px; bottom:calc(var(--bottom) + 8px) }
+  #lift { bottom:var(--bottom) }
+  #adjust { bottom:calc(var(--bottom) + 55px) }
+  #selection { max-width:70vw }
+  main:has(section:not([hidden])) #hint { left:var(--left); transform:none; max-width:calc(100vw - 425px) }
+  #fast,#hint { top:auto; bottom:calc(var(--bottom) + 58px); max-width:46vw }
+  #clock { max-width:calc(100vw - 190px) }
+  #clock #read-time { font-size:12px }
+}

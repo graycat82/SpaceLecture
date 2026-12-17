@@ -112,6 +112,14 @@ export function library(current:()=>Lesson|undefined,open:(source:Lesson|LessonI
       notify('이 브라우저에 북마크를 저장했습니다.')
     }
   }
+  const send=get('send-link')
+  send.hidden=!navigator.share
+  send.onclick=async()=>{
+    const s=current()
+    if(!s)return
+    try{await navigator.share({title:'SpaceLecture',url:location.origin+location.pathname+fragment(s)})}
+    catch(error){if(!(error instanceof DOMException&&error.name==='AbortError'))get('share').click()}
+  }
   get('share').onclick=async()=>{
     const s=current()
     if(!s)return

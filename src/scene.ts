@@ -102,8 +102,14 @@ export async function createScene(canvas: HTMLCanvasElement) {
   const camera = new PerspectiveCamera(38, 1, .01, 60000)
   camera.up.copy(pole)
   const memoryHint=(navigator as Navigator & {deviceMemory?:number}).deviceMemory
-  const quality=new Resolution()
-  try{quality.set(localStorage.getItem('spacelecture.quality')??'auto')}catch{/* private mode */}
+  const mobile=matchMedia('(pointer:coarse)').matches
+  const connection=(navigator as Navigator & {connection?:{saveData:boolean;effectiveType?:string}}).connection
+  const constrained=mobile&&(connection?.saveData||connection?.effectiveType?.includes('2g')||Number(memoryHint)<=4)
+  const quality=new Resolution(mobile)
+  let saved:string|null=null
+  try{saved=localStorage.getItem('spacelecture.quality')}catch{/* private mode */}
+  quality.set(constrained?'low':saved??'auto')
+  // Auto starts at 75% on touch screens before any maps are decoded.
   let cap=budget(quality.sample(0,devicePixelRatio),renderer.capabilities.maxTextureSize,memoryHint).map
   const [day, night, cloudsMap, ocean, stars, photosphere] = await Promise.all([
     load(bodies.Earth.file,false,cap), load('2k_earth_nightmap.jpg'), load('4k_earth_clouds.webp', true,cap),

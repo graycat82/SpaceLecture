@@ -16,6 +16,7 @@
     "verify:sky-directions": "node scripts/sky-directions.mjs",
     "verify:scene": "node scripts/scene.mjs",
     "verify:lessons": "node scripts/lessons.mjs",
+    "verify:mobile": "node scripts/mobile.mjs",
     "verify:graphics": "node scripts/graphics.mjs",
     "verify:release": "node scripts/release.mjs",
     "verify:recovery": "node scripts/recovery.mjs",

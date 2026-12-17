@@ -4,20 +4,21 @@ import { mkdir,writeFile } from 'node:fs/promises'
 import { cpus } from 'node:os'
 import assert from 'node:assert/strict'
 
+const mobile=!!process.env.MOBILE
 const lighting=process.env.LIGHT_BENCH
 const appearance=process.env.APPEARANCE_BENCH
-const dir=appearance?'reports/phase13/'+appearance:lighting?'reports/phase11/'+lighting:process.env.ORBIT_BENCH?'reports/phase10':'reports/phase18'
+const dir=mobile?'reports/phase19':appearance?'reports/phase13/'+appearance:lighting?'reports/phase11/'+lighting:process.env.ORBIT_BENCH?'reports/phase10':'reports/phase18'
 await mkdir(dir,{recursive:true})
 const server=await preview({preview:{host:'127.0.0.1',port:0}})
 const full=!!process.env.BENCH
 let browser
 try{
   browser=await chromium.launch({channel:'chrome'})
-  const page=await browser.newPage({viewport:{width:1920,height:1080}})
+  const page=await browser.newPage(mobile?{viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:3}:{viewport:{width:1920,height:1080}})
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',e=>{if(e.type()==='error')errors.push(e.text())})
-  if(!appearance&&!lighting)await page.addInitScript(()=>localStorage.setItem('spacelecture.quality','normal'))
+  if(!mobile&&!appearance&&!lighting)await page.addInitScript(()=>localStorage.setItem('spacelecture.quality','normal'))
   await page.goto(server.resolvedUrls.local[0]+'?metrics&utc=2024-04-08T18:40:01.000&range=1.06&angle=0')
   await page.waitForSelector('canvas[data-resources]')
   const report=await page.evaluate(()=>{
@@ -28,7 +29,7 @@ try{
   })
   Object.assign(report,{browser:browser.version(),cpu:cpus()[0].model})
   console.log(report)
-  const click=id=>page.click(id)
+  const click=id=>mobile?page.tap(id):page.click(id)
   async function measure(name,seconds=60){
     await page.waitForTimeout(full?(appearance && seconds<60?2000:10000):800)
     await page.screenshot({path:dir+'/'+name+'.png'})
@@ -174,7 +175,24 @@ try{
       assert.ok(report.runs.events.every(run=>run.queries>0))
     }
   }
-  if(appearance)await compareAppearance()
+  async function phone(){
+    await measure('lowOrbit')
+    for(const id of ['mars','solar','saturn']){
+      await lesson(id)
+      await measure(id)
+    }
+    await lesson('spring')
+    await click('[data-panel=explore]')
+    await click('[data-region=planets]')
+    await page.waitForSelector('canvas[data-mode=fly]')
+    await page.waitForSelector('canvas[data-mode=space]')
+    await measure('planets')
+    await click('#read-time')
+    await page.locator('#scrub').scrollIntoViewIfNeeded()
+    await measure('drag')
+  }
+  if(mobile)await phone()
+  else if(appearance)await compareAppearance()
   else if(lighting)await compareLighting()
   else await standard()
   console.log('PASS')

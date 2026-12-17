@@ -3,22 +3,36 @@ import { chromium } from 'playwright'
 import { mkdir,writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 
-const dir='reports/phase18'
+const mobile=!!process.env.MOBILE
+const dir=mobile?'reports/phase19':'reports/phase18'
 await mkdir(dir,{recursive:true})
 const server=await preview({preview:{host:'127.0.0.1',port:0}})
 let browser
 try{
   browser=await chromium.launch({channel:'chrome'})
-  const page=await browser.newPage({viewport:{width:960,height:640}})
+  const page=await browser.newPage(mobile?{viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:3}:{viewport:{width:960,height:640}})
   const errors=[],samples=[]
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',e=>{if(e.type()==='error')errors.push(e.text())})
   await page.goto(server.resolvedUrls.local[0]+'?metrics&utc=1990-01-01T00:00:00.000')
   await page.waitForSelector('canvas[data-resources]')
+  const click=selector=>mobile?page.tap(selector):page.click(selector)
+  if(mobile)await click('#read-time')
   await page.selectOption('#rate','custom')
   await page.fill('#custom','432000')
   await page.locator('#custom').blur()
-  const duration=7200000
+  if(mobile)await click('#timeline .close')
+  const duration=mobile?1800000:7200000
+  const fps=()=>page.evaluate(()=>new Promise(resolve=>{
+    let start,frames=0
+    requestAnimationFrame(function sample(t){
+      start??=t
+      if(t-start>=10000)return resolve(1000*frames/(t-start))
+      frames++
+      requestAnimationFrame(sample)
+    })
+  }))
+  if(mobile)console.log('before',await fps())
   const start=Date.now()
   async function sample(label){
     const data=await page.evaluate(()=>({
@@ -38,19 +52,23 @@ try{
   const destinations=['Mars','Jupiter','Saturn','Neptune','Venus']
   for(let i=0;i<20;i++){
     for(const id of [destinations[i%destinations.length],'Earth']){
-      await page.click('[data-panel=search]')
-      await page.click('#results [data-body='+id+']')
+      await click('[data-panel=search]')
+      await click('#results [data-body='+id+']')
       await page.waitForSelector('canvas[data-mode=tracking][data-target='+id+']')
       await sample(id)
     }
-    await page.click('[data-panel=info]')
-    await page.click('#site button')
-    await page.click('#land')
+    if(mobile){
+      console.log('round trip',i+1,samples.at(-1))
+      continue
+    }
+    await click('[data-panel=info]')
+    await click('#site button')
+    await click('#land')
     await page.waitForSelector('canvas[data-mode=surface]')
     await sample('land')
-    await page.click('#return')
+    await click('#return')
     await page.waitForSelector('canvas:is([data-mode=space],[data-mode=tracking])')
-    await page.click('[data-panel=settings]')
+    await click('[data-panel=settings]')
     const mode=['low','high','auto','normal'][i%4]
     await page.selectOption('#quality',mode)
     await page.keyboard.press('Escape')
@@ -66,9 +84,13 @@ try{
     await sample('cruise')
     console.log(samples.at(-1))
   }
+  if(mobile){
+    console.log('after',await fps())
+    assert.equal(await page.evaluate(()=>performance.getEntriesByType('navigation')[0].type),'navigate')
+  }
   const tail=samples.slice(-10)
   assert.ok(tail.every(s=>s.gpu[0]<=tail[0].gpu[0]+2&&s.gpu[1]<=tail[0].gpu[1]+1))
-  assert.ok(Date.parse(tail.at(-1).time+'Z')-Date.parse(samples[0].time+'Z')>=90*365.25*86400000)
+  assert.ok(Date.parse(tail.at(-1).time+'Z')-Date.parse(samples[0].time+'Z')>=(mobile?22:90)*365.25*86400000)
   console.log('PASS')
 }finally{
   await browser?.close()
