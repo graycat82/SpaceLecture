@@ -1,5 +1,5 @@
 import { bodies, type SceneTarget } from './display'
-import type { Kind, Query, Result } from './events'
+import type { Entry, Kind, Query, Result } from './events'
 import type { Navigation } from './navigation'
 import { companionsOf, type Horizon } from './observation'
 import { wallTime,type Zone } from './time'
@@ -20,6 +20,7 @@ export function eventPanel(watched:()=>SceneTarget|undefined,basis:()=>Horizon,z
     status.hidden=true
     key=''
     events.replaceChildren()
+    get('passage-preview').hidden=true
   }
   get('abort-search').onclick=()=>{stop();notify('검색을 취소했습니다.')}
   function controls(){
@@ -70,13 +71,13 @@ export function eventPanel(watched:()=>SceneTarget|undefined,basis:()=>Horizon,z
     controls()
   }
 
-  function schedule(nav:Navigation,ms:number,action:Action,jump:(t:number,id:SceneTarget)=>void){
+  function schedule(nav:Navigation,ms:number,action:Action,jump:(t:number,id:SceneTarget)=>void,preview?:(entry:Entry)=>void){
     const {site,anchor:world}=nav
     if(!site||world==='Sun')return
     seek(ms)
     update(ms,nav)
     key=signature(ms,nav)
-    const q:Query={world,site,ms,watch:watched(),horizon:basis(),second:pair.value as SceneTarget,
+    const q:Query={preview:!!preview,world,site,ms,watch:watched(),horizon:basis(),second:pair.value as SceneTarget,
       kind:action==='list'?kind.value as Kind:'rise',single:action!=='list',transit:action==='transit',
       sign:typeof action==='number'?action:Number(direction.value)===-1&&kind.value!=='rise'?-1:1,days:Number(span.value)}
     const serial=request
@@ -107,6 +108,20 @@ export function eventPanel(watched:()=>SceneTarget|undefined,basis:()=>Horizon,z
         events.replaceChildren()
         if(q.single){
           const entry=result.entries[0]
+          if(preview){
+            const box=get('passage-preview'),clip=entry?.passage
+            box.hidden=false
+            get('passage-start').hidden=!clip
+            const stamp=(t:number)=>wallTime(t,zone()).slice(0,19).replace('T',' ')
+            const criterion={upper:'상단',disc:'중심',lower:'하단',center:'수학적 지평선'}[q.horizon]
+            get('passage-details').textContent=clip?
+              bodies[entry.id].name+' · '+entry.label+' · '+criterion+' · '+zone()+'\n사건  '+stamp(clip.contact)+
+              '\n시작  '+stamp(clip.start)+'\n종료  '+stamp(clip.end)+(clip.limited?'\n자료 경계에서 구간을 줄였습니다.':''):
+              (q.sign===1?'다음':'이전')+' · '+result.notes.join(' ')
+            get('passage-start').onclick=()=>{if(clip&&valid())preview(entry)}
+            box.scrollIntoView({block:'nearest'})
+            return
+          }
           notify(entry?.label??result.notes.join(' '))
           if(entry)jump(entry.ms,entry.id)
           return

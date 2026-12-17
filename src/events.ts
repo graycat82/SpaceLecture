@@ -1,3 +1,4 @@
+import { interval,type Passage } from './passage'
 import { apparentCenter } from './apparent'
 import { bodies, type SceneTarget } from './display'
 import { snapshot } from './ephemeris'
@@ -7,8 +8,8 @@ import { START, END } from './time'
 
 export type Kind='rise'|'solar'|'lunar'|'Mercury'|'Venus'|'shadow'|'mutual'
 export type Query={ms:number;world:World;site:Site;watch?:SceneTarget;second?:SceneTarget;
-  horizon:Horizon;kind:Kind;sign:1|-1;days:number;single?:boolean;transit?:boolean}
-export type Entry={ms:number;id:SceneTarget;label:string;visible?:boolean}
+  horizon:Horizon;kind:Kind;sign:1|-1;days:number;preview?:boolean;single?:boolean;transit?:boolean}
+export type Entry={ms:number;id:SceneTarget;label:string;passage?:Passage;visible?:boolean}
 export type Result={entries:Entry[];notes:string[];samples:number}
 const day=86400000
 
@@ -57,7 +58,9 @@ function rises(q:Query,progress:(n:number)=>void){
       const e=findEvent(t,q.sign,q.world,q.site,id!=='Sun',q.horizon,selected,Math.min(END-1,q.ms+189*day))
       if(e.ms===undefined){result.notes.push(bodies[id].name+' · '+e.message);break}
       t=e.ms
-      result.entries.push({ms:t,id,label:e.message})
+      const entry:Entry={ms:t,id,label:e.message}
+      if(q.preview)entry.passage=interval(t,q.world,q.site,id,q.horizon)
+      result.entries.push(entry)
       progress(result.entries.length/(ids.length*(q.single?1:2)))
     }
   }

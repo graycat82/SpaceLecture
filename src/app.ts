@@ -6,7 +6,8 @@ import { createGuide } from './guide'
 import { showFacts } from './facts'
 import { guides as surfaceOptions, bodies, isSatellite, keys, options, persist, settings, type SceneTarget as Target } from './display'
 import { createScene } from './scene'
-import { utcTime } from './time'
+import { composition,PassagePlayer,type Framing } from './passage'
+import { utcTime,wallTime } from './time'
 import { maskLabel } from './occultation'
 import { displayAltitude } from './apparent'
 import { observe, flux, solarMask } from './observation'
@@ -209,7 +210,9 @@ async function start() {
   // invalidate pending work but leave already running flights under manual control.
   let pending:AbortController|undefined
   let opening=false
+  let playing:{player:PassagePlayer;before:Lesson;title:string;field:number;ready:boolean}|undefined
   function interrupt(){
+    if(playing)finishPassage()
     pending?.abort()
     pending=undefined
   }
@@ -328,6 +331,87 @@ async function start() {
     panel()
     canvas.focus()
   }
+  // One paused simulation clock backs the temporary player. A manual action
+  // relinquishes the camera at the displayed instant, with the original lens.
+  const strip=el('#passage')
+  const framing=el<HTMLSelectElement>('#framing')
+  const pause=el('#passage-pause'),loop=el('#passage-loop')
+  const field=()=>playing?.field??(scope.checked?3:38)
+  function finishPassage(){
+    if(!playing)return
+    const {before}=playing
+    playing=undefined
+    strip.hidden=true
+    scope.checked=before.fov===3
+    time.seek(frame.ms,before.clock.rule,true)
+  }
+  function preview(sign:1|-1){
+    if(orbitRequest||opening||nav.flight)return
+    interrupt()
+    time.schedule(nav,frame.ms,sign,()=>{},async entry=>{
+      // The user may change the lens or camera while reading the preview.
+      const before=current(),range=entry.passage
+      if(!before||!range)return
+      // Use the normal atomic scene loader even when a wing crosses an orbit block.
+      if(!await open({...before,ms:range.start,clock:{...before.clock,rule:undefined}}))return
+      const stamp=wallTime(range.contact,before.clock.zone).slice(5,19).replace('T',' ')
+      const title=entry.label+' · '+stamp+' '+before.clock.zone+' · '
+      playing={before,player:new PassagePlayer(range),title,field:before.fov,ready:false}
+      strip.dataset.contact=String(range.contact)
+      loop.setAttribute('aria-pressed','false')
+      el('#hint').textContent=''
+      strip.hidden=false
+      last=performance.now()
+    })
+  }
+  el('#passage-prev').onclick=()=>preview(-1)
+  el('#passage-next').onclick=()=>preview(1)
+  pause.onclick=()=>{
+    if(!playing)return
+    const p=playing.player
+    if(p.elapsed===16000){p.elapsed=0;p.paused=false}
+    else p.paused=!p.paused
+  }
+  loop.onclick=()=>{
+    if(!playing)return
+    const p=playing.player
+    p.repeat=!p.repeat
+    loop.setAttribute('aria-pressed',String(p.repeat))
+  }
+  el('#passage-end').onclick=()=>{finishPassage();canvas.focus()}
+  el('#passage-back').onclick=async()=>{
+    if(!playing)return
+    const {before}=playing
+    finishPassage()
+    await open(before)
+  }
+  // Observe clock changes before the controls apply their own settings.
+  scope.addEventListener('change',()=>{
+    const checked=scope.checked
+    finishPassage()
+    scope.checked=checked
+  })
+  for(const id of ['watch','criterion','rate','custom','speed-range'])
+    el('#'+id).addEventListener('input',finishPassage,true)
+  for(const id of ['reverse','precise','now','aim','zone','clear-rule','loop','stop-at'])
+    el('#'+id).addEventListener('click',finishPassage,true)
+  el('#play').addEventListener('click',e=>{
+    if(playing){e.stopImmediatePropagation();pause.click()}
+  },true)
+  function trackPassage(){
+    if(!playing||!nav.site||nav.anchor==='Sun')return
+    const {player:p,before,title}=playing
+    const view=composition(frame,nav.anchor,nav.site,before.clock.watch,values.air,
+      framing.value as Framing,canvas.clientWidth/canvas.clientHeight)
+    nav.face(view.azimuth,view.pitch)
+    playing.field=view.fov
+    const heading=el('#passage-title'),caption=title+view.fov.toFixed(1)+'°'
+    if(heading.textContent!==caption)heading.textContent=caption
+    el<HTMLProgressElement>('#passage-progress').value=p.elapsed
+    const text=p.elapsed===16000?'다시':p.paused?'재개':'정지'
+    if(pause.textContent!==text)pause.textContent=text
+    time.playIcon(p.paused)
+  }
   function runSearch(action:'list'|'transit'|1|-1){
     if(orbitRequest||opening){notify('궤도 자료를 기다리는 중입니다.');return}
     time.schedule(nav,frame.ms,action,(ms,id)=>{
@@ -380,6 +464,7 @@ async function start() {
       // Stop a pending load first. Otherwise close overlays before stopping flight.
       if(ui.hidden)toggleMode(true)
       else if(pending){interrupt();panel()}
+      else if(playing)finishPassage()
       else if(orbitRequest){time.seek(frame.ms);panel()}
       else if(document.querySelector('section:not([hidden])'))panel()
       else if(ui.classList.contains('minimal'))toggleMode(false)
@@ -405,7 +490,8 @@ async function start() {
     if(e.code==='Space'){
       if(e.target instanceof Element && e.target.matches('button,input,summary'))return
       e.preventDefault()
-      time.toggle()
+      if(playing)pause.click()
+      else time.toggle()
     }
     if(e.code==='KeyF')action(nav.selected,'focus')
     if(e.code==='KeyG')action(nav.selected,'fly')
@@ -509,7 +595,7 @@ async function start() {
   }
 
   const guides=()=>!ui.hidden&&!ui.classList.contains('minimal')
-  const render=(dt:number,ratio?:number)=>scene.draw(frame,nav,values,guides(),dt,fixed,scope.checked,learning,ratio)
+  const render=(dt:number,ratio?:number)=>scene.draw(frame,nav,values,guides(),dt,fixed,field(),learning,ratio)
   function capture(high:boolean){
     if(canvas.dataset.galaxy==='loading')throw Error()
     const image=document.createElement('canvas')
@@ -542,7 +628,10 @@ async function start() {
     // Finish pending orbit changes while suspended, without advancing a flight.
     const dt=document.hidden?0:Math.max(0,Math.min(.08,(now-last)/1000))
     last=now
-    const ms=time.at(now)
+    // Advance only after the preceding sample reached the screen.
+    if(playing?.ready&&!document.hidden)playing.player.advance(dt*1000)
+    if(playing)playing.ready=false
+    const ms=time.at(now,playing?.player.ms)
     const request=orbits.prepare(ms)
     if(request){
       time.wait(true,ms)
@@ -558,6 +647,7 @@ async function start() {
     }
     if(orbitRequest){orbitRequest=undefined;canvas.removeAttribute('aria-busy')}
     if(ms!==frame.ms)frame=snapshot(ms)
+    trackPassage()
     nav.update(frame,dt,held,time.takeEdit(),input.axis,values.air)
     refreshLayout(nav)
     if(!nav.site && scope.checked)scope.checked=false
@@ -572,6 +662,7 @@ async function start() {
       return
     }
     canvas.removeAttribute('aria-busy')
+    if(playing)playing.ready=true
     const {height,phase,marker,labels,scale}=view
     updateExplorer()
     catalog(frame,nav,labels)
@@ -584,7 +675,7 @@ async function start() {
       pin.style.top=(1-marker.y)*50+'%'
     }
     time.surface(frame,nav)
-    guide(frame,nav,values,time.watched(),scope.checked)
+    guide(frame,nav,values,time.watched(),field())
     bookmarks(ms)
     showFacts(frame,nav.selected)
     const id=nav.selected, body=bodies[id], point=nav.site??nav.pin

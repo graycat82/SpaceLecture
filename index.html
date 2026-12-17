@@ -152,6 +152,11 @@
           <button id="aim">바라보기</button>
         </div>
         <div class="row"><button id="previous">이전 출몰</button><button id="event">다음 출몰</button><button hidden id="transit">태양면 통과</button></div>
+        <div class="row"><button id="passage-prev">이전 과정 보기</button><button id="passage-next">다음 과정 보기</button></div>
+        <div id="passage-preview" hidden>
+          <div id="passage-details" role="status"></div>
+          <button id="passage-start">과정 감상 시작</button>
+        </div>
         <label><input type="checkbox" id="scope">망원 시야 · 3°</label>
         <div id="search-status" hidden><span role="status"></span><button id="abort-search">검색 취소</button></div>
         <dl id="readings"></dl>
@@ -206,6 +211,17 @@
       <output id="solar" hidden></output>
     </div>
     <div id="fast" hidden>고배속에서는 자전이 역행해 보일 수 있습니다. <button id="precise">실시간</button></div>
+    <div id="passage" hidden role="group" aria-label="출몰 과정 감상">
+      <div id="passage-title"></div>
+      <progress id="passage-progress" max="16000" aria-label="감상 진행"></progress>
+      <div class="row">
+        <select id="framing" aria-label="감상 구도"><option value="auto">자동</option><option value="wide">일반</option><option value="zoom">망원</option></select>
+        <button id="passage-pause">정지</button>
+        <button id="passage-loop" aria-pressed="false">반복</button>
+        <button id="passage-end" title="현재 시각 유지">종료</button>
+        <button id="passage-back">이전 장면</button>
+      </div>
+    </div>
     <div id="hint" role="status"></div>
     <div id="pin" hidden aria-hidden="true"></div>
   </main>

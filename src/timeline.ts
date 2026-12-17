@@ -40,6 +40,13 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     const r=clock.rule
     get('rule-status').textContent=r?zone+' · '+(r.kind==='stop'?'정지 '+stamp(r.at):'반복 '+stamp(r.start)+' ~ '+stamp(r.end)):''
   }
+  function playIcon(stop:boolean){
+    const button=get('play')
+    const label=stop?'재생':'일시정지'
+    if(button.getAttribute('aria-label')===label)return
+    button.querySelector('path')!.setAttribute('d',stop?'M7 4l12 8-12 8Z':'M8 5v14M16 5v14')
+    button.setAttribute('aria-label',label)
+  }
   function playback(stop:boolean) {
     const now=performance.now(),ms=clock.at(now),rule=clock.rule
     if(rule && (!accepts(rule,ms,direction)||(!stop&&rule.kind==='stop'&&ms===rule.at))){
@@ -52,8 +59,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     if(!stop)panel.stop()
     paused=stop
     clock.setRate(now,paused||suspended||waiting?0:direction*speed())
-    get('play').querySelector('path')!.setAttribute('d',paused?'M7 4l12 8-12 8Z':'M8 5v14M16 5v14')
-    get('play').setAttribute('aria-label',paused?'재생':'일시정지')
+    playIcon(paused)
     get('reverse').setAttribute('aria-pressed',String(direction<0))
     get('fast').hidden=paused||speed()<86400
   }
@@ -165,7 +171,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   const panel=eventPanel(watched,basis,()=>zone,seek,notify)
   playback(stopped)
   return {
-    toggle,seek,schedule:panel.schedule,cancelSearch:panel.stop,
+    toggle,seek,playIcon,schedule:panel.schedule,cancelSearch:panel.stop,
     // Freeze the exact sampled instant. Overlapping tab suspension keeps its own gate.
     wait(on:boolean,ms:number){
       if(waiting===on)return
@@ -201,7 +207,9 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
       edited=false
       return changed
     },
-    at(now:number){
+    at(now:number,sample?:number){
+      // The passage owns the paused clock until manual takeover or exit.
+      if(sample!==undefined)clock=new SimulationClock(sample,now,0)
       const ms=clock.at(now)
       get('uncertainty').hidden=ms<Date.UTC(2050,0,1)
       if(!paused && ((clock.rule?.kind==='stop'&&ms===clock.rule.at)||(clock.rule?.kind!=='loop'&&(direction>0 ? ms===END-1 : ms===START)))) playback(true)

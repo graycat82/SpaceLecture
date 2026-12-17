@@ -292,7 +292,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
   }
 
   let blend=0
-  function draw(frame: Frame, nav: Navigation, settings: Settings, guides: boolean, dt: number, fixedExposure=false, telescope=false, learning=false, outputRatio?:number) {
+  function draw(frame: Frame, nav: Navigation, settings: Settings, guides: boolean, dt: number, fixedExposure=false, field=38, learning=false, outputRatio?:number) {
     const w=canvas.clientWidth, h=canvas.clientHeight
     const ratio=Math.min(outputRatio??quality.sample(dt,devicePixelRatio),limit/w,limit/h)
     if (canvas.width!==Math.floor(w*ratio) || canvas.height!==Math.floor(h*ratio)) {
@@ -300,7 +300,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
       camera.aspect=w/h
       camera.updateProjectionMatrix()
     }
-    const fov=telescope && nav.site?3:38
+    const fov=nav.site?field:38
     const near=bodies[nav.anchor].radius<400?.001:.01
     if(camera.fov!==fov || camera.near!==near){
       camera.near=near
@@ -596,7 +596,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
       canvas.dataset.appearance=JSON.stringify({
         mapBytes:mapBytes([...Object.values(textures),cloudsMap,night,ocean,venusClouds,u.sky.value,u.patterns.value]),
         cap,earthWidth:(day.image as ImageBitmap).width,cloudWidth:(cloudsMap.image as ImageBitmap).width,cloudShadow:u.shadow.value,
-        projection:selected.mesh.position.clone().project(camera).toArray(),scale:selectedScale,
+        fov,projection:selected.mesh.position.clone().project(camera).toArray(),scale:selectedScale,
         pin:nav.pin,ms:frame.ms,exposure:u.exposure.value,detail:u.detail.value,drift:u.drift.value,
         wind:selected.uniforms.wind.value,diameter:selected.uniforms.discSize.value,
         segments:mesh.geometry.parameters.widthSegments,

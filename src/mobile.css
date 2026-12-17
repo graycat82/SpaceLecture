@@ -69,6 +69,11 @@
   #fast { border-radius:12px }
   #hint { z-index:4; background:#173347ee }
   #stop-tour { top:calc(var(--top) + 52px); right:var(--right); z-index:1 }
+  main:has(#passage:not([hidden])) #selection { display:none }
+  #passage { top:calc(var(--top) + 52px); padding:7px }
+  @media (max-height:650px) {
+    #passage { top:var(--top) }
+  }
   #selection { inset:calc(var(--top) + 52px) var(--right) auto var(--left); max-width:none }
   #name,h1,#numbers { display:inline; font-size:13px; margin:0 }
   #name h1 { font-size:18px; letter-spacing:0; margin-right:8px }

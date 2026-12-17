@@ -19,7 +19,7 @@ export function createGuide(){
   const main=layer.closest('main')!
   let previous='',sampleKey=''
   let samples:ReturnType<typeof directions>[]=[]
-  return (frame:Frame,nav:Navigation,values:Settings,watch:SceneTarget|undefined,scope:boolean)=>{
+  return (frame:Frame,nav:Navigation,values:Settings,watch:SceneTarget|undefined,field:number)=>{
     const {anchor:world,site}=nav
     const flags=(Object.keys(guides) as (keyof typeof guides)[]).map(k=>values[k])
     if(!site||world==='Sun'||nav.flight||!flags.some(Boolean)||main.hidden||main.classList.contains('minimal')){
@@ -30,10 +30,10 @@ export function createGuide(){
     const selected=watch??companion(world)
     const path=values.sunPath||values.moonPath&&selected
     const station=[world,site.lat,site.lon,site.height,selected].join('/')
-    const key=[station,yaw,pitch,nav.roll,scope,w,h,values.air,...flags,path?ms:0].join('/')
+    const key=[station,yaw,pitch,nav.roll,field,w,h,values.air,...flags,path?ms:0].join('/')
     if(key===previous)return
     previous=key
-    const focal=h/(2*Math.tan((scope?1.5:19)*rad))
+    const focal=h/(2*Math.tan((field/2)*rad))
     // Match the camera's temporary roll while tracking through the zenith.
     const c=Math.cos(nav.roll),s=Math.sin(nav.roll)
     const point=(az:number,alt:number)=>{
@@ -57,7 +57,7 @@ export function createGuide(){
     if(values.horizonLine)line(Array.from({length:361},(_,i)=>point(i*rad,-horizonDip(world,site,i*rad))),'#ddf7ff')
     if(values.compass)['북','동','남','서'].forEach((name,i)=>text(point(i*Math.PI/2,0),name,-12))
     if(values.ticks){
-      const step=scope?1:10
+      const step=field<10?1:10
       for(let i=0;i<360;i+=step)text(point(i*rad,0),i+'°',20)
       for(let i=-90;i<=90;i+=step)if(i)text(point(yaw,i*rad),'─ '+i+'°')
     }
