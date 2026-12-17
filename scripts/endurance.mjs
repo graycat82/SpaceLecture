@@ -4,7 +4,7 @@ import { mkdir,writeFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 
 const mobile=!!process.env.MOBILE
-const dir=mobile?'reports/phase19':'reports/phase18'
+const dir=process.env.RUN_DIR??(mobile?'reports/phase19':'reports/phase18')
 await mkdir(dir,{recursive:true})
 const server=await preview({preview:{host:'127.0.0.1',port:0}})
 let browser
@@ -38,6 +38,8 @@ try{
     const data=await page.evaluate(()=>({
       time:document.querySelector('#instant').value,
       playing:document.querySelector('#play').getAttribute('aria-label')==='일시정지',
+      quality:document.querySelector('#quality').value,
+      orbits:JSON.parse(document.querySelector('canvas').dataset.orbits),
       heap:performance.memory?.usedJSHeapSize,
       mapBytes:JSON.parse(document.querySelector('canvas').dataset.appearance).mapBytes,
       map:JSON.parse(document.querySelector('canvas').dataset.appearance).earthWidth,
@@ -57,29 +59,45 @@ try{
       await page.waitForSelector('canvas[data-mode=tracking][data-target='+id+']')
       await sample(id)
     }
-    if(mobile){
-      console.log('round trip',i+1,samples.at(-1))
-      continue
+    if(mobile)await page.touchscreen.tap(195,422)
+    else{
+      await click('[data-panel=info]')
+      await click('#site button')
     }
-    await click('[data-panel=info]')
-    await click('#site button')
     await click('#land')
     await page.waitForSelector('canvas[data-mode=surface]')
     await sample('land')
+    // Cancel before the first worker reply, even on fast hosts.
+    await click('#read-time')
+    await page.evaluate(()=>{
+      document.querySelector('#tools').open=true
+      document.querySelector('#calendar').open=true
+      document.querySelector('#calendar-days').value='30'
+      document.querySelector('#calendar-run').click()
+      const status=document.querySelector('#search-status')
+      if(status.hidden)throw Error('search did not start')
+      document.querySelector('#abort-search').click()
+      if(!status.hidden)throw Error('cancel failed')
+    })
+    if(mobile)await click('#timeline .close')
+    else await page.keyboard.press('Escape')
+    if(await page.getAttribute('#play','aria-label')!=='일시정지')await click('#play')
     await click('#return')
     await page.waitForSelector('canvas:is([data-mode=space],[data-mode=tracking])')
     await click('[data-panel=settings]')
     const mode=['low','high','auto','normal'][i%4]
     await page.selectOption('#quality',mode)
-    await page.keyboard.press('Escape')
+    if(mobile)await click('#settings .close')
+    else await page.keyboard.press('Escape')
     await page.waitForFunction(mode=>{
       const a=JSON.parse(document.querySelector('canvas').dataset.appearance)
       return (mode==='auto'||a.cap===(mode==='low'?2048:4096))&&a.cap===a.earthWidth&&a.cap===a.cloudWidth
     },mode)
     await sample(mode)
+    if(process.env.PROBE&&i===1)break
     console.log('round trip',i+1,samples.at(-1))
   }
-  while(Date.now()-start<duration){
+  while(!process.env.PROBE&&Date.now()-start<duration){
     await page.waitForTimeout(30000)
     await sample('cruise')
     console.log(samples.at(-1))
@@ -89,9 +107,15 @@ try{
     assert.equal(await page.evaluate(()=>performance.getEntriesByType('navigation')[0].type),'navigate')
   }
   const tail=samples.slice(-10)
-  assert.ok(tail.every(s=>s.gpu[0]<=tail[0].gpu[0]+2&&s.gpu[1]<=tail[0].gpu[1]+1))
-  assert.ok(Date.parse(tail.at(-1).time+'Z')-Date.parse(samples[0].time+'Z')>=(mobile?22:90)*365.25*86400000)
-  console.log('PASS')
+  if(!process.env.PROBE){
+    assert.ok(tail.every(s=>s.gpu[0]<=tail[0].gpu[0]+2&&s.gpu[1]<=tail[0].gpu[1]+1))
+    assert.ok(Date.parse(tail.at(-1).time+'Z')-Date.parse(samples[0].time+'Z')>=(mobile?22:90)*365.25*86400000)
+  }
+  console.log(process.env.PROBE?'PROBE':'PASS')
+}catch(error){
+  for(const context of browser?.contexts()??[])for(const page of context.pages())
+    await page.screenshot({path:dir+'/failure.png'}).catch(()=>{})
+  throw error
 }finally{
   await browser?.close()
   await server.close()

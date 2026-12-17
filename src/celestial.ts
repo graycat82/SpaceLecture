@@ -1,3 +1,4 @@
+import { resource } from './resource'
 import {
   AdditiveBlending, BufferGeometry, CanvasTexture, Float32BufferAttribute,
   Points, ShaderMaterial, Sprite, SpriteMaterial, SRGBColorSpace, Vector3,
@@ -44,7 +45,7 @@ export function skyGain(sunElevationSin:number,visibility:number,haze:number,moo
 // Use the same model-view rotation as the background. No orbital translation
 // or separate sidereal rotation is added to the camera's local horizon.
 export async function createStars(){
-  const response=await fetch(import.meta.env.BASE_URL+'stars.json',{cache:'no-cache'})
+  const response=await resource('stars.json')
   if(!response.ok)throw Error('항성 목록 로드 실패')
   const catalog:Star[]=await response.json()
   const positions:number[]=[],colors:number[]=[],levels:number[]=[]

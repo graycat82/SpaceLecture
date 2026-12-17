@@ -24,7 +24,31 @@ export class Resolution {
     this.level=this.mobile?1:4
     this.fast=this.frames=this.elapsed=0
   }
+  private ceiling=scales.length-1
+  private stable=0
+  // An explicit selection after recovery takes priority over the automatic ramp.
+  choose(value:string){
+    if(!modes.includes(value as Quality))return
+    this.set(value)
+    this.ceiling=scales.length-1
+    this.stable=0
+  }
+  constrain(){
+    this.ceiling=this.stable=0
+  }
+  // Recover one scale every ten seconds of sustained responsive rendering.
   sample(seconds:number,dpr:number){
+    if(this.ceiling<scales.length-1&&seconds>0){
+      if(seconds>.05||!navigator.onLine)this.stable=0
+      else if((this.stable+=seconds)>=10){
+        this.ceiling++
+        this.stable=0
+      }
+    }
+    return Math.min(scales[this.ceiling],this.preferred(seconds,dpr))
+  }
+  get recovering(){return this.ceiling<scales.length-1}
+  private preferred(seconds:number,dpr:number){
     if(this.mode==='low')return .6
     if(this.mode==='normal')return 1
     const cap=Math.min(dpr,1.5)

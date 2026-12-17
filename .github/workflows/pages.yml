@@ -36,7 +36,17 @@ jobs:
         env:
           PAGES_BASE: ${{ steps.pages.outputs.base_path }}/
       - run: npx playwright install --with-deps chromium
-      - run: npm run verify:release
+      - run: npx playwright install --with-deps chrome
+      - name: Verify distribution, selection, passages and touch controls
+        shell: bash
+        run: |
+          mkdir -p reports
+          npm run verify:fast 2>&1 | tee reports/fast.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fast-evidence
+          path: reports
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

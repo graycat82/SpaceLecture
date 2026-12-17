@@ -1,3 +1,4 @@
+import { resource } from './resource'
 import { AstroTime } from 'astronomy-engine'
 import { Matrix3, Vector3 } from 'three'
 import { satellites, type Satellite } from './display'
@@ -18,7 +19,50 @@ for(const id of satellites){
 export class OrbitStore {
   private block?:{index:number;data:Float32Array}
   private failed?:{index:number;retryAt:number; result:Promise<void>}
-  private request?:{index:number;controller:AbortController;result:Promise<void>}
+  private request?:ReturnType<OrbitStore['download']>
+  private ahead?:ReturnType<OrbitStore['download']>
+  private retry=0
+  readonly stats={hits:0,promotions:0,discarded:0,requests:0,waitMs:0,networkMs:0}
+  get resident(){return {index:this.block?.index,next:this.ahead?.index,
+    bytes:(this.block?.data.byteLength??0)+(this.ahead?.data?.byteLength??0),...this.stats}}
+  private download(index:number){
+    const controller=new AbortController()
+    const start=performance.now()
+    this.stats.requests++
+    const job={index,controller,data:undefined as Float32Array|undefined,result:Promise.resolve()}
+    job.result=resource('orbits/'+index+'.bin',controller.signal).then(async response=>{
+      if(!response.ok)throw Error('위성 궤도 자료 로드 실패')
+      const bytes=await response.arrayBuffer()
+      controller.signal.throwIfAborted()
+      if(bytes.byteLength!==length*4)throw Error('위성 자료 길이 오류')
+      job.data=new Float32Array(bytes)
+      this.stats.networkMs+=performance.now()-start
+    })
+    return job
+  }
+  private discard(){
+    if(!this.ahead)return
+    this.stats.discarded++
+    this.ahead.controller.abort()
+    this.ahead=undefined
+  }
+  // One adjacent block at most, within four real seconds of a TT boundary.
+  anticipate(ms:number,rate:number){
+    const index=this.block?.index
+    const sign=Math.sign(rate)
+    if(index===undefined||!sign||this.request||index+sign<0||index+sign>71)return this.discard()
+    const boundary=first+span*(index+(sign>0?1:0))
+    const seconds=(boundary-new AstroTime(new Date(ms)).tt)*86400/rate
+    if(seconds<0||seconds>4)return this.discard()
+    if(this.ahead?.index===index+sign||performance.now()<this.retry)return
+    this.discard()
+    const job=this.ahead=this.download(index+sign)
+    job.result.catch(()=>{
+      if(this.ahead!==job)return
+      this.ahead=undefined
+      this.retry=performance.now()+5000
+    })
+  }
   constructor(private read?:(i:number)=>Float32Array){}
   private install(index:number,data:Float32Array){
     if(data.length!==length)throw Error('위성 자료 길이 오류')
@@ -27,6 +71,7 @@ export class OrbitStore {
   // Keep the live block available for rollback until the destination maps are ready.
   // Explicit scene retries are allowed immediately, unlike the automatic draw loop.
   checkpoint(){
+    this.discard()
     const previous=this.block
     this.failed=undefined
     return ()=>{
@@ -43,19 +88,27 @@ export class OrbitStore {
     this.request=undefined
     if(this.block?.index===index)return
     if(this.failed?.index===index && performance.now()<this.failed.retryAt)return this.failed.result
-    const controller=new AbortController()
-    const result=fetch(import.meta.env.BASE_URL+'orbits/'+index+'.bin',{signal:controller.signal,cache:'no-cache'})
-      .then(async response=>{
-        if(!response.ok)throw Error('위성 궤도 자료 로드 실패')
-        const bytes=await response.arrayBuffer()
-        if(!controller.signal.aborted)this.install(index,new Float32Array(bytes))
+    const job=this.ahead?.index===index?this.ahead:undefined
+    if(job)this.ahead=undefined
+    else this.discard()
+    if(job?.data){
+      this.stats.hits++
+      this.install(index,job.data)
+      return
+    }
+    if(job)this.stats.promotions++
+    const pending=job??this.download(index)
+    const {controller}=pending
+    const start=performance.now()
+    const result=pending.result.then(()=>{
+        if(!controller.signal.aborted)this.install(index,pending.data!)
       }).catch(error=>{
         if(controller.signal.aborted)return
         this.failed={index,retryAt:performance.now()+5000,result}
         throw error
       })
-      .finally(()=>{if(this.request?.controller===controller)this.request=undefined})
-    this.request={index,controller,result}
+      .finally(()=>{this.stats.waitMs+=performance.now()-start; if(this.request?.controller===controller)this.request=undefined})
+    this.request={...pending,result}
     return result
   }
   position(id:Satellite,tt:number){

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 const mobile=!!process.env.MOBILE
 const lighting=process.env.LIGHT_BENCH
 const appearance=process.env.APPEARANCE_BENCH
-const dir=mobile?'reports/phase19':appearance?'reports/phase13/'+appearance:lighting?'reports/phase11/'+lighting:process.env.ORBIT_BENCH?'reports/phase10':'reports/phase18'
+const dir=process.env.RUN_DIR??(mobile?'reports/phase19':appearance?'reports/phase13/'+appearance:lighting?'reports/phase11/'+lighting:process.env.ORBIT_BENCH?'reports/phase10':'reports/phase18')
 await mkdir(dir,{recursive:true})
 const server=await preview({preview:{host:'127.0.0.1',port:0}})
 const full=!!process.env.BENCH
@@ -35,16 +35,30 @@ try{
     await page.screenshot({path:dir+'/'+name+'.png'})
     const results=report.runs[name]=[]
     for(let i=0;i<(full?3:1);i++){
+      if(i)await page.waitForTimeout(10000)
       const stats=await page.evaluate(({drag,duration,search})=>new Promise(resolve=>{
         const slider=document.querySelector('#scrub')
         const data=[]
+        // Sample the actual drawing buffer before compositing. A synchronous full
+        // read on every frame would dominate the frame-time distribution.
+        const source=document.querySelector('canvas')
+        const probe=document.createElement('canvas')
+        probe.width=128
+        probe.height=72
+        const ctx=probe.getContext('2d',{willReadFrequently:true})
+        let inspected=0,black=0
         let start,previous,next=0,queries=0
         function sample(t){
           start??=t
           if(previous)data.push(t-previous)
           previous=t
+          if(t-start>=inspected*1000){
+            ctx.drawImage(source,0,0,128,72)
+            if(!ctx.getImageData(0,0,128,72).data.some((v,i)=>i%4!==3&&v>0))black++
+            inspected++
+          }
           if(search&&t>=next&&document.querySelector('#search-status').hidden){
-            document.querySelector('#schedule').click()
+            document.querySelector(search==='calendar'?'#calendar-run':'#schedule').click()
             next=t+10000
             queries++
           }
@@ -57,16 +71,18 @@ try{
           const pct=p=>data[Math.floor(data.length*p)]
           const canvas=document.querySelector('canvas')
           const {mapBytes,tracks}=JSON.parse(canvas.dataset.appearance)
-          resolve({mapBytes,buffers:tracks?.bytes,queries,fps:data.length*1000/(t-start),p50:pct(.5),p95:pct(.95),max:data.at(-1),
+          resolve({inspected,black,heap:performance.memory?.usedJSHeapSize,mapBytes,buffers:tracks?.bytes,queries,fps:data.length*1000/(t-start),p50:pct(.5),p95:pct(.95),max:data.at(-1),
             long:data.filter(x=>x>50).length,gpu:document.querySelector('canvas').dataset.resources})
         }
         requestAnimationFrame(sample)
-      }),{duration:full?seconds*1000:1200,drag:name==='drag',search:name==='events'})
+      }),{duration:full?seconds*1000:1200,drag:name==='drag',search:['events','calendar'].includes(name)?name:null})
       results.push(stats)
+      if(name==='calendar'||name==='events')stats.worker=await page.getAttribute('#events','data-timing')
       const file=process.env.ORBIT_BENCH?'orbit':full?'benchmark':'quick'
       await writeFile(dir+'/'+file+'.json',JSON.stringify(report,null,2))
       console.log(name,i,stats)
       assert.deepEqual(errors,[])
+      assert.equal(stats.black,0,name+' black frame')
     }
   }
   async function lesson(id){
@@ -177,11 +193,13 @@ try{
   }
   async function phone(){
     await measure('lowOrbit')
-    for(const id of ['mars','solar','saturn']){
+    for(const id of ['mars','solar','saturn','jupiter']){
       await lesson(id)
       await measure(id)
     }
     await lesson('spring')
+    await page.keyboard.press('o')
+    await measure('orbit')
     await click('[data-panel=explore]')
     await click('[data-region=planets]')
     await page.waitForSelector('canvas[data-mode=fly]')
@@ -190,12 +208,57 @@ try{
     await click('#read-time')
     await page.locator('#scrub').scrollIntoViewIfNeeded()
     await measure('drag')
+    await click('#timeline .close')
+    await lesson('summer')
+    await measure('off')
+    await click('[data-panel=settings]')
+    await click('#toggle-galaxy')
+    await page.waitForSelector('canvas:is([data-galaxy="2k"],[data-galaxy="4k"])')
+    await click('#settings .close')
+    await measure('galaxy')
+    await click('[data-panel=settings]')
+    await page.selectOption('#quality','low')
+    await click('#settings .close')
+    await measure('low')
+    await click('[data-panel=settings]')
+    await page.selectOption('#quality','auto')
+    await click('#settings .close')
+  }
+  async function extensions(){
+    if(!mobile)await page.keyboard.press('Escape')
+    await lesson('solar')
+    await click('#read-time')
+    await click('#passage-next')
+    await click('#passage-start')
+    await click('#passage-loop')
+    await measure('passage')
+    await click('#passage-end')
+    await click('[data-panel=search]')
+    await click('#search .open-map')
+    await page.waitForSelector('#places')
+    await measure('map')
+    if(mobile)await click('#places .close')
+    else await page.keyboard.press('Escape')
+    await lesson('solar')
+    await click('#read-time')
+    await page.evaluate(()=>{
+      document.querySelector('#tools').open=true
+      document.querySelector('#calendar').open=true
+      document.querySelector('#calendar-days').value='30'
+    })
+    await measure('calendar')
+    assert.ok(report.runs.calendar.every(run=>run.queries>0))
   }
   if(mobile)await phone()
   else if(appearance)await compareAppearance()
   else if(lighting)await compareLighting()
   else await standard()
+  if(process.env.RUN_DIR)await extensions()
   console.log('PASS')
+}catch(error){
+  for(const context of browser?.contexts()??[])for(const page of context.pages())
+    await page.screenshot({path:dir+'/failure.png'}).catch(()=>{})
+  throw error
 }finally{
   await browser?.close()
   await server.close()

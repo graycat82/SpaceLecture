@@ -181,6 +181,10 @@ try{
   await tracking()
   assert.deepEqual(errors,[])
   console.log('PASS',browser.version())
+}catch(error){
+  for(const context of browser?.contexts()??[])for(const page of context.pages())
+    await page.screenshot({path:dir+'/failure.png'}).catch(()=>{})
+  throw error
 }finally{
   await writeFile(dir+'/projection.json',JSON.stringify({picks,tracks,errors},null,2))
   await browser?.close()

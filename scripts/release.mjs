@@ -179,6 +179,10 @@ try{
   await writeFile(dir+'/report.json',JSON.stringify(report,null,2))
   assert.deepEqual(errors,[])
   console.log('PASS',base,revision,channel,blocks)
+}catch(error){
+  for(const context of browser?.contexts()??[])for(const page of context.pages())
+    await page.screenshot({path:dir+'/failure.png'}).catch(()=>{})
+  throw error
 }finally{
   await browser?.close()
   await server?.close()

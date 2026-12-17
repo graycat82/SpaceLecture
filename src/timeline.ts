@@ -193,6 +193,7 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
     },
     suspend,
     watched,
+    velocity:()=>paused||suspended?0:direction*speed(),
     state:():ClockState=>({zone,rule:clock.rule,keep:keep.checked,rate:direction*speed(),watch:watched()??'Sun' as SceneTarget,
       upper:basis()==='upper',horizon:basis(),solar:get<HTMLInputElement>('showSolar').checked}),
     restore(state:ClockState,ms:number){

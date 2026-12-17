@@ -118,9 +118,9 @@ async function start() {
   const [scene]=await Promise.all([createScene(canvas),orbits.prepare(initial)])
   let frame = snapshot(initial)
   const quality=el<HTMLSelectElement>('#quality')
-  quality.value=scene.quality.mode
+  quality.value=scene.quality.recovering?'low':scene.quality.mode
   quality.onchange=()=>{
-    scene.quality.set(quality.value)
+    scene.quality.choose(quality.value)
     try{localStorage.setItem('spacelecture.quality',quality.value)}catch{/* session only */}
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-icon]')) {
@@ -203,8 +203,8 @@ async function start() {
   let last=performance.now()
   // Resource pressure is temporary. Keep the user's saved preference for the next visit.
   function conserve(){
-    if(!compact.matches)return
-    scene.quality.set('low')
+    scene.quality.constrain()
+    orbits.anticipate(frame.ms,0)
     quality.value='low'
   }
   // Orbit downloads already retry automatically. Do not reload or lose the active site.
@@ -258,9 +258,9 @@ async function start() {
   const paths=el<HTMLSelectElement>('#paths')
   const plane=el<HTMLSelectElement>('#plane')
   const history:{scene:Lesson;quality:string;plane:string}[]=[]
-  function remember(scene=nav.flight||opening||orbitRequest?undefined:current()){
-    if(!scene)return
-    history.push({scene,quality:quality.value,plane:plane.value})
+  function remember(savedScene=nav.flight||opening||orbitRequest?undefined:current()){
+    if(!savedScene)return
+    history.push({scene:savedScene,quality:scene.quality.mode,plane:plane.value})
     if(history.length>24)history.shift()
     back.disabled=false
   }
@@ -664,6 +664,8 @@ async function start() {
       for(const key of keys)el<HTMLInputElement>('#toggle-'+key).checked=values[key]
       skyNote()
       previous=''
+      // The collapsed timeline must not expose the previous scene before its next draw.
+      el('#conditions').textContent=''
       el('#link').hidden=true
       panel()
       ui.hidden=false
@@ -719,6 +721,8 @@ async function start() {
     if(s)void open(s)
     else notify('잘못된 장면 또는 지원하지 않는 버전입니다.')
   })
+  const connection=(navigator as Navigator & {connection?:{saveData:boolean;effectiveType?:string}}).connection
+  const metrics=params.has('metrics')
   function draw(now:number){
     if(opening||lost){last=now;requestAnimationFrame(draw);return}
     // Finish pending orbit changes while suspended, without advancing a flight.
@@ -729,6 +733,11 @@ async function start() {
     if(playing)playing.ready=false
     const ms=time.at(now,playing?.player.ms,playing?.player.paused)
     const request=orbits.prepare(ms)
+    if(!request){
+      const limited=playing||!navigator.onLine||connection?.saveData||connection?.effectiveType?.includes('2g')
+      orbits.anticipate(ms,limited?0:time.velocity())
+      if(metrics)canvas.dataset.orbits=JSON.stringify(orbits.resident)
+    }
     if(request){
       time.wait(true,ms)
       if(orbitRequest!==request){
@@ -769,6 +778,8 @@ async function start() {
     refreshLayout(nav)
     if(!nav.site && scope.checked)scope.checked=false
     const view=render(dt)
+    // The final recovery step occurs inside draw. Restore the selector in that frame.
+    if(!scene.quality.recovering&&quality.value!==scene.quality.mode)quality.value=scene.quality.mode
     // An occluder texture may still be pending after the orbit block arrives.
     time.wait(!view,ms)
     if(!view){

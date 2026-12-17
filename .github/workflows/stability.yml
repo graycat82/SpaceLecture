@@ -1,0 +1,35 @@
+name: Extended SpaceLecture checks
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [desktop, touch, browsers, performance, parallel]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install firefox webkit
+      - shell: bash
+        run: |
+          mkdir -p reports
+          node scripts/stability.mjs ${{ matrix.suite }} 2>&1 | tee reports/stability.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stability-${{ matrix.suite }}
+          path: reports

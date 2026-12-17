@@ -1,12 +1,13 @@
+import { resource } from './resource'
 import { Vector2, Texture, RepeatWrapping, SRGBColorSpace, type WebGLRenderer } from 'three'
 
-const base=import.meta.env.BASE_URL
 // Only BC7 was qualified. Unsupported formats keep the original WebP path.
-async function compressed(renderer:WebGLRenderer,signal:AbortSignal){
+async function compressed(renderer:WebGLRenderer,signal:AbortSignal,received:()=>void){
   const {KTX2Loader}=await import('three/examples/jsm/loaders/KTX2Loader.js')
-  const response=await fetch(base+'maps/milkyway-4k.ktx2',{signal})
+  const response=await resource('maps/milkyway-4k.ktx2',signal)
   if(!response.ok)throw Error('KTX2')
   const data=await response.arrayBuffer()
+  received()
   const loader=new KTX2Loader().detectSupport(renderer)
   let timer=0
   try{
@@ -28,6 +29,7 @@ async function split(renderer:WebGLRenderer,texture:Texture,signal:AbortSignal){
     signal.throwIfAborted()
     const part=await createImageBitmap(image,0,y,image.width,512)
     try{
+      signal.throwIfAborted()
       texture.mipmapsAutoUpdate=y+512===image.height
       renderer.copyTextureToTexture(new Texture(part),texture,null,new Vector2(0,y))
     }finally{part.close()}
@@ -41,18 +43,18 @@ export function skyMap(renderer:WebGLRenderer,canvas:HTMLCanvasElement){
   return async(file:string,_mask:boolean,signal:AbortSignal)=>{
     const small=file.includes('2k'),large=file.includes('8k')
     const start=performance.now() // network to publication
+    let fetched=start
     let texture:Texture|undefined
     if(!small&&!large&&renderer.extensions.has('EXT_texture_compression_bptc')){
       try{
-        const candidate=await compressed(renderer,signal)
+        const candidate=await compressed(renderer,signal,()=>{fetched=performance.now()})
         const image=candidate.image as {width:number,height:number}
         if(image.width===4096&&image.height===2048&&candidate.mipmaps?.length===13)texture=candidate
         else candidate.dispose()
       }catch{signal.throwIfAborted()}
     }
-    let fetched=performance.now()
     if(!texture){
-      const response=await fetch(base+'maps/'+file.replace('2k','4k'),{signal})
+      const response=await resource('maps/'+file.replace('2k','4k'),signal)
       if(!response.ok)throw Error(file)
       const blob=await response.blob()
       fetched=performance.now()

@@ -1,3 +1,4 @@
+import { resource } from './resource'
 import {
   BackSide, BufferGeometry, DataTexture, LinearFilter, LinearMipmapLinearFilter,
   Line, LineBasicMaterial, Matrix4, Mesh, PerspectiveCamera, RedFormat,
@@ -29,12 +30,11 @@ import sky from './sky.frag?raw'
 
 type Frame = ReturnType<typeof snapshot>
 const pole = new Vector3(0, 0, 1)
-const root = import.meta.env.BASE_URL + 'maps/'
 
 // Decode to a bounded GPU size. Masks contain scalar data rather than sRGB colour.
 async function load(file: string, mask = false, cap=4096,signal?:AbortSignal) {
   let texture: Texture
-  const response = await fetch(root + file,{cache:'no-cache',signal})
+  const response = await resource('maps/'+file,signal)
   if (!response.ok) throw new Error(file)
   if (file.endsWith('.tif')) {
     // Deflate + horizontal prediction in the RGB ocean mask. Keep one channel.
@@ -106,11 +106,12 @@ export async function createScene(canvas: HTMLCanvasElement) {
   const memoryHint=(navigator as Navigator & {deviceMemory?:number}).deviceMemory
   const mobile=matchMedia('(pointer:coarse)').matches
   const connection=(navigator as Navigator & {connection?:{saveData:boolean;effectiveType?:string}}).connection
-  const constrained=mobile&&(connection?.saveData||connection?.effectiveType?.includes('2g')||Number(memoryHint)<=4)
+  const saveData=mobile&&(connection?.saveData||connection?.effectiveType?.includes('2g'))
   const quality=new Resolution(mobile)
   let saved:string|null=null
   try{saved=localStorage.getItem('spacelecture.quality')}catch{/* private mode */}
-  quality.set(constrained?'low':saved??'auto')
+  quality.set(saved??(saveData?'low':'auto'))
+  if(saveData||Number(memoryHint)<=4||!navigator.onLine)quality.constrain()
   // Auto starts at 75% on touch screens before any maps are decoded.
   let cap=budget(quality.sample(0,devicePixelRatio),renderer.capabilities.maxTextureSize,memoryHint).map
   const [day, night, cloudsMap, ocean, stars, photosphere] = await Promise.all([
@@ -203,6 +204,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
 
   type MapJob={controller:AbortController;result:Promise<void>;users:Set<AbortSignal>;resident:boolean}
   const pending=new Map<Target,MapJob>()
+  const qualityNames={auto:'자동',low:'낮음',normal:'보통',high:'높음'}
   const note=document.querySelector('#quality-note')
   const small=new SphereGeometry(1,32,20)
   const medium=new SphereGeometry(1,80,48)
@@ -393,7 +395,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     cap=profileBudget.map
     for(const texture of Object.values(textures))fit(texture,cap)
     fit(cloudsMap,cap)
-    const label=Math.round(ratio*100)+'% · 지도 최대 '+cap+'px · '+(profileBudget.low?'대기 간략 · 구름 그림자 및 효과 생략':'세부 효과 설정 적용')
+    const label=(quality.recovering?'임시 절약 · 선택 '+qualityNames[quality.mode]+' · ':'')+Math.round(ratio*100)+'% · 지도 최대 '+cap+'px · '+(profileBudget.low?'대기 간략 · 구름 그림자 및 효과 생략':'세부 효과 설정 적용')
     if(note&&note.textContent!==label)note.textContent=label
     u.detail.value=settings.detail && !profileBudget.low
     u.solarPixels.value=u.solarRadius.value*h*ratio/(2*Math.tan(fov*Math.PI/360))

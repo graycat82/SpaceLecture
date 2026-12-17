@@ -119,6 +119,7 @@ export function eventPanel(watched:()=>SceneTarget|undefined,basis:()=>Horizon,z
       }
     }
     try{
+      const sent=performance.now()
       worker=new Worker(new URL('./events.worker.ts',import.meta.url),{type:'module'})
       worker.onerror=worker.onmessageerror=fail
       worker.onmessage=({data})=>{
@@ -200,7 +201,7 @@ export function eventPanel(watched:()=>SceneTarget|undefined,basis:()=>Horizon,z
         }
         for(const group of groups.values())if(!group.hasChildNodes())group.textContent=q.kind==='rise'?'출몰 없음':'접촉·최대 기록 없음'
         if(calendar)events.scrollIntoView({block:'start'})
-        events.dataset.timing=JSON.stringify({load:data.load,compute:data.compute,samples:result.samples,render:performance.now()-start})
+        events.dataset.timing=JSON.stringify({wait:Math.max(0,start-sent-data.load-data.compute),load:data.load,compute:data.compute,samples:result.samples,render:performance.now()-start})
       }
       worker.postMessage({request:serial,q,dates:starts})
     }catch{fail()}
