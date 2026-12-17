@@ -187,12 +187,12 @@ export class Navigation {
       start:this.offset.clone(),rotation:this.rotation.clone()}
   }
 
-  fly(f: Frame,id: Target) {
+  fly(f: Frame,id: Target,site?:Site) {
     this.cancel()
     this.selected = id
     this.pin = undefined
     this.site = undefined
-    this.flight = { type:'fly',dest:id,elapsed:0,duration:id==='Sun'||this.anchor==='Sun'?7:4.5,
+    this.flight = { type:'fly',dest:id,site,elapsed:0,duration:id==='Sun'||this.anchor==='Sun'?7:4.5,
       start:this.offset.clone(),rotation:this.rotation.clone() }
   }
 
@@ -415,7 +415,11 @@ export class Navigation {
         if(t===1)this.pivot=true
       }else if(flight.type==='fly') this.approach(f,flight,t,dt)
       else this.vertical(f,flight,t)
-      if(t===1) this.flight=undefined
+      if(t===1){
+        this.flight=undefined
+        // The landing belongs to this flight. Cancelling it also drops the destination.
+        if(flight.type==='fly'&&flight.site)this.land(f,flight.site)
+      }
     } else if(this.site) {
       this.offset.copy(surfacePoint(this.anchor,this.site)).applyMatrix3(f.rotation[this.anchor])
       if(this.tracking){

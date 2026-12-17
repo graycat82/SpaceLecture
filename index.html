@@ -98,6 +98,7 @@
     <section id="search" hidden>
       <input type="search" placeholder="이름으로 검색" aria-label="천체 이름">
       <p>카메라에서 중심까지의 거리 · 실제 각지름</p>
+      <button class="open-map">지표 지도 · 장소 검색</button>
       <div id="results"></div>
     </section>
     <section id="settings" hidden>
@@ -125,12 +126,41 @@
         <p>참고 자료 · <a href="https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/gm_de440.tpc" target="_blank" rel="noopener">DE440 GM</a> · <a href="https://ssd.jpl.nasa.gov/planets/phys_par.html" target="_blank" rel="noopener">JPL 행성</a> · <a href="https://ssd.jpl.nasa.gov/sats/phys_par/" target="_blank" rel="noopener">위성</a> · <a href="https://ssd.jpl.nasa.gov/planets/approx_pos.html" target="_blank" rel="noopener">궤도</a></p>
       </details>
       <button id="center" data-icon="center">선택 천체로 이동</button>
+      <button class="open-map">지표 지도 · 장소 검색</button>
       <form id="site">
         <h3>착륙 지점</h3>
         <label>위도 <input name="lat" type="number" min="-90" max="90" step="any" value="37.5665" required></label>
         <label>경도 <input name="lon" type="number" min="-180" max="180" step="any" value="126.978" required></label>
         <button>지점 선택</button>
       </form>
+    </section>
+    <section id="places" hidden>
+      <h2>관측 위치</h2>
+      <div class="row">
+        <select id="map-world" aria-label="지도 천체"></select>
+        <input type="search" id="map-query" placeholder="도시 · 탐사 지점" aria-label="장소 검색">
+      </div>
+      <div id="map-results"></div>
+      <div id="chart" tabindex="0" role="application" aria-label="지표 지도, 방향키로 선택, Shift로 세밀하게 이동">
+        <img alt="" draggable="false">
+        <span id="map-here" hidden>↑</span><span id="map-pin"></span>
+        <b>↑ 북</b>
+      </div>
+      <p id="map-source"></p>
+      <button id="map-current" hidden></button>
+      <label for="map-pair">지리 위도, 경도 · 동경 + / 서경 −</label>
+      <div class="row">
+        <input id="map-pair" placeholder="37.566, 126.978" autocomplete="off">
+        <button id="map-copy">복사</button>
+      </div>
+      <div id="map-preview" role="status"></div>
+      <div class="row" id="map-actions">
+        <button id="map-go">이동 확인</button><button id="map-star">즐겨찾기</button><button id="map-cancel">취소</button>
+      </div>
+      <p id="map-message" role="status"></p>
+      <details id="map-list"><summary>즐겨찾기 · 최근 위치</summary><div></div></details>
+      <p>도시 대표점 · <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> 좌표 발췌·반올림
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · 탐사 지점 NASA</p>
     </section>
     <section id="timeline" hidden>
       <h2>시간 탐색</h2><div id="time-inputs"></div><p id="uncertainty" hidden>2050년 이후 ΔT 예측에 따라 달 방향이 1′ 이상 달라질 수 있습니다. 접촉 시각은 추정값입니다.</p><output id="rule-status"></output>

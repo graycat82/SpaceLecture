@@ -72,6 +72,38 @@ option { background:#101b29 }
 
 /* Navigation and surface controls stay above the clock at small desktop sizes. */
 .row, #results div { display:flex; align-items:center; gap:6px; margin-top:8px }
+.open-map { width:100%; margin:8px 0; color:#a9e4ff }
+#places { width:404px; padding:14px; font-size:13px; background:#091421f5 }
+#places :is(input,select) { background:#050d17; border:var(--line); padding:9px; border-radius:9px; min-width:0; color:inherit }
+#places input { flex:1; margin:0; width:0 }
+#places select { max-width:38% }
+#places button { height:36px; font-size:13px; padding:0 10px }
+#places .row { flex-wrap:nowrap }
+#places p { margin:7px 0; font-size:12px; line-height:1.5 }
+#places label { display:block; min-height:0!important; margin-top:6px }
+#places h2 { margin-bottom:6px }
+#places #map-current { border:0; background:none; min-height:26px; height:26px }
+#places #map-current:hover { background:#183047 }
+#places #map-message:empty { display:none }
+#chart:focus-visible { outline:2px solid #88e1ff; outline-offset:2px }
+@media (min-width:761px) and (min-height:680px) {
+  #places { max-height:calc(100dvh - var(--edge) - 136px) }
+}
+#map-results { display:flex; gap:5px; overflow:auto; margin:9px 0; color:#acc6da }
+#map-results button { flex:none; background:#132639; border-radius:18px }
+#chart { position:relative; aspect-ratio:2; background:repeating-linear-gradient(135deg,#253246 0 3px,#172135 3px 8px); border-radius:10px; cursor:crosshair; user-select:none }
+#chart img,#chart:after { position:absolute; inset:0; width:100%; height:100%; border-radius:inherit; pointer-events:none }
+#chart:after { content:''; background:linear-gradient(#fff3 1px,transparent 1px),linear-gradient(90deg,#fff3 1px,transparent 1px); background-size:8.33333% 16.66667% }
+#chart b { position:absolute; top:6px; left:6px; background:#021020cc; padding:3px 7px; border-radius:7px }
+#chart span { position:absolute; z-index:1; transform:translate(-50%,-50%); pointer-events:none }
+#map-here { color:#87f5ff; font:bold 24px/1 sans-serif; text-shadow:0 1px 3px black; transform-origin:50% 50% }
+#map-pin { width:16px; height:16px; border-radius:50%; border:2px solid #ffcd78; box-shadow:0 0 0 1px #000b,inset 0 0 0 1px #0009 }
+#places #map-current { color:#94e8ff; width:100% }
+#map-preview { color:#ffda9c; margin:8px 0; font-variant-numeric:tabular-nums }
+#map-actions button { flex:1; white-space:nowrap }
+#places #map-go { background:#235476 }
+#map-list button:first-child { flex:1; text-align:left; height:auto; min-height:38px }
+#map-message { color:#ffdb9e }
 #search { width:443px; padding:14px }
 #results div { gap:4px }
 #results button { width:auto; flex:1; justify-content:center; padding:0 7px; font-size:13px }

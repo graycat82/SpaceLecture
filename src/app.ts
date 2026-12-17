@@ -6,6 +6,9 @@ import { createGuide } from './guide'
 import { showFacts } from './facts'
 import { guides as surfaceOptions, bodies, isSatellite, keys, options, persist, settings, type SceneTarget as Target } from './display'
 import { createScene } from './scene'
+import { savePlace } from './placeStore'
+import type { Place } from './places'
+import type { placePanel } from './placePanel'
 import { composition,PassagePlayer,type Framing } from './passage'
 import { utcTime,wallTime } from './time'
 import { maskLabel } from './occultation'
@@ -294,8 +297,25 @@ async function start() {
     nav.cancel()
     nav.pin=undefined
   }
-  async function action(id:Target,kind:'fly'|'focus'|'track'){
-    panel()
+  let places:ReturnType<typeof placePanel>|undefined
+  let destination:{point:Place;view?:Lesson}|undefined
+  const dismissMap=()=>{panel();canvas.focus()}
+  for(const button of document.querySelectorAll('.open-map')){
+    button.addEventListener('click',async()=>{
+      const job=begin()
+      try{
+        const {placePanel}=await import('./placePanel')
+        if(job!==pending)return
+        places??=placePanel(nav,p=>action(p.world,'fly',p),dismissMap)
+        panel('places')
+        places.show()
+      }catch{if(job===pending)notify('위치 목록을 열지 못했습니다. 다시 시도하세요.')}
+      finally{if(job===pending)pending=undefined}
+    })
+  }
+  async function action(id:Target,kind:'fly'|'focus'|'track',place?:Place,view?:Lesson){
+    // During bookmark travel keep the desktop controls available until arrival.
+    if(!view||compact.matches)panel()
     canvas.focus()
     const job=begin()
     try{
@@ -303,7 +323,13 @@ async function start() {
       if(job!==pending)return
       remember()
       nav.pin=undefined
-      if(kind==='fly') nav.fly(frame,id)
+      if(place){
+        const site={lat:place.lat*Math.PI/180,lon:place.lon*Math.PI/180,height:floorHeight(id)}
+        destination={point:place,view}
+        nav.cancel()
+        if(id===nav.anchor&&!nav.site&&nav.offset.length()<10*bodies[id].radius)nav.land(frame,site)
+        else nav.fly(frame,id,site)
+      }else if(kind==='fly') nav.fly(frame,id)
       else {
         nav.focus(frame,id,kind==='track',values.air)
         if(nav.center(frame,id).length()>1000*bodies[id].radius)
@@ -614,7 +640,13 @@ async function start() {
     if(!pose){time.seek(saved.ms);notify('저장 날짜 적용 · 일시정지');return}
     interrupt()
     const live=current()
-    if(live)void open({...live,pose:saved.pose,fov:saved.fov,clock:{...live.clock,watch:saved.clock.watch}},true)
+    if(!live)return
+    const {anchor,site}=saved.pose
+    if(site&&anchor!=='Sun'&&anchor!==nav.anchor){
+      void action(anchor,'fly',{world:anchor,lat:site.lat*180/Math.PI,lon:site.lon*180/Math.PI},saved)
+      return
+    }
+    void open({...live,pose:saved.pose,fov:saved.fov,clock:{...live.clock,watch:saved.clock.watch}},true)
       .then(ok=>{if(ok)notify('저장 위치 적용 · 현재 시각 유지')})
   },capture,notify,interrupt)
   window.addEventListener('hashchange',()=>{
@@ -648,7 +680,28 @@ async function start() {
     if(orbitRequest){orbitRequest=undefined;canvas.removeAttribute('aria-busy')}
     if(ms!==frame.ms)frame=snapshot(ms)
     trackPassage()
+    const landing=nav.flight?.type==='land'
     nav.update(frame,dt,held,time.takeEdit(),input.axis,values.air)
+    // Only a completed landing belongs in recent locations. Include direct
+    // globe picks, but never let opening a shared scene write to local history.
+    if(landing&&nav.site&&nav.anchor!=='Sun'){
+      const point={world:nav.anchor,lat:nav.site.lat*180/Math.PI,lon:nav.site.lon*180/Math.PI}
+      const arrived=destination?.point.world===nav.anchor?destination:undefined
+      if(arrived?.view){
+        // Restore just the saved surface attitude and instrument after touchdown.
+        const {pose,fov,clock}=arrived.view
+        nav.restore(pose)
+        nav.update(frame,0,held,true,undefined,values.air)
+        scope.checked=fov===3
+        time.surface(frame,nav)
+        time.selectWatch(clock.watch)
+        if(!el('#library').hidden)panel()
+        notify('저장 위치 도착 · 현재 시각 유지')
+      }
+      try{savePlace('recent',arrived?.point??point)}catch{notify('최근 위치를 저장하지 못했습니다.')}
+    }
+    if(!nav.flight)destination=undefined
+    places?.update()
     refreshLayout(nav)
     if(!nav.site && scope.checked)scope.checked=false
     const view=render(dt)
