@@ -3,7 +3,8 @@ import { orbits } from './orbits'
 import { snapshot } from './ephemeris'
 import { angularSize,createCatalog,diameter } from './catalog'
 import { createGuide } from './guide'
-import { showFacts } from './facts'
+import { conditions,forecast } from './confidence'
+import { showComparison, showFacts } from './facts'
 import { guides as surfaceOptions, bodies, isSatellite, keys, options, persist, settings, type SceneTarget as Target } from './display'
 import { createScene } from './scene'
 import { savePlace } from './placeStore'
@@ -464,7 +465,7 @@ async function start() {
     if(pause.textContent!==text)pause.textContent=text
     time.playIcon(p.paused)
   }
-  function runSearch(action:'list'|'transit'|1|-1){
+  function runSearch(action:'calendar'|'compare'|'list'|'transit'|1|-1){
     if(orbitRequest||opening){notify('궤도 자료를 기다리는 중입니다.');return}
     time.schedule(nav,frame.ms,action,(ms,id)=>{
       time.selectWatch(id)
@@ -474,6 +475,8 @@ async function start() {
     })
   }
   el('#transit').onclick=()=>runSearch('transit')
+  el('#calendar-run').onclick=()=>runSearch('calendar')
+  el('#compare-run').onclick=()=>runSearch('compare')
   el('#schedule').onclick=()=>runSearch('list')
   el('#aim').onclick=()=>aim()
   el('#event').onclick=()=>runSearch(1)
@@ -597,9 +600,9 @@ async function start() {
   const degrees=(v:number)=>(v*180/Math.PI).toFixed(5)+'°'
   let previous=''
   let orbitRequest:Promise<void>|undefined
-  function current():Lesson|undefined{
+  function current(quiet=false):Lesson|undefined{
     if(opening||orbitRequest||canvas.hasAttribute('aria-busy')||nav.flight){
-      notify('장면 로딩과 이동이 끝난 후 다시 시도하세요.')
+      if(!quiet)notify('장면 로딩과 이동이 끝난 후 다시 시도하세요.')
       return
     }
     const clock=time.state()
@@ -669,7 +672,8 @@ async function start() {
       pending=undefined
       finish()
       notify(previousView?'이전 시점 · 현재 시각 유지':reduced?'장치 한도에 맞춰 은하수를 4K로 조정했습니다.':
-        item?item.title+' · 재생 ×'+item.rate:'저장한 시각을 복원했습니다. 재생으로 시작하세요.')
+        item?item.title+' · 재생 ×'+item.rate:'장면 복원 · '+wallTime(ms,s.clock.zone).slice(0,19).replace('T',' ')+' '+s.clock.zone+
+          (forecast(ms)?' · ΔT 예측 주의':'')+' · 시간 탐색에서 관측 조건 확인')
       return true
     }catch{
       if(job===pending){
@@ -791,6 +795,13 @@ async function start() {
     guide(frame,nav,values,time.watched(),field())
     bookmarks(ms)
     showFacts(frame,nav.selected)
+    showComparison(frame)
+    const notes=el('#conditions')
+    if(!notes.closest('section')!.hidden&&notes.closest('details')!.open){
+      const state=current(true)
+      const text=state?conditions(state):'장면 이동 중'
+      if(notes.textContent!==text)notes.textContent=text
+    }
     const id=nav.selected, body=bodies[id], point=nav.site??nav.pin
     const mode=nav.flight?.type??(nav.site?'surface':nav.tracking?'tracking':'space')
     if(!nav.flight)canvas.dataset.target=id

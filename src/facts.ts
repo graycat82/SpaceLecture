@@ -1,5 +1,6 @@
+import { confidence } from './confidence'
 import { Vector3 } from 'three'
-import { bodies, isSatellite, parentOf, type SceneTarget } from './display'
+import { bodies, catalog, isSatellite, parentOf, type SceneTarget } from './display'
 import models from './satelliteData.json'
 import { snapshot } from './ephemeris'
 import type { Frame } from './navigation'
@@ -115,8 +116,35 @@ export function showFacts(f:Frame,id:SceneTarget){
   group((sun?'태양계 질량 중심':'태양 중심')+' · J2000 적도')
   d.p.toArray().forEach((n,i)=>line('XYZ'[i],km(n)))
   group('자료와 한계')
-  line('위치',isSatellite(id)?'위성 궤도 표본 보간':id==='Pluto'?'질량 중심 보정 근사':'Astronomy Engine')
-  line('자세',id==='Nereid'?'축·경도 추정':isSatellite(id)?'NAIF 자전 모델':'IAU 자전 모델')
-  line('외형',bodies[id].file?'지도 기반 · 조명 근사':'추정 무늬')
+  const {orbit,rotation:attitude,map}=confidence(id)
+  rows.push('<p>공전·자세 적용 범위 1900~2100 UTC. 표본 차이는 예측 오차의 상한이 아닙니다.</p>',
+    '<p>공전 · '+orbit+'</p><p>자세 · '+attitude+'</p><p>지도 · '+map+'</p>',
+    '<a href="credits.html" target="_blank" rel="noopener">원본과 이용 조건 ↗</a>')
   panel.querySelector('div')!.innerHTML=rows.join('')
+}
+
+// Read only physical coordinates. Comparing never changes camera, scale or playback.
+export function ratios(frame:Frame,a:SceneTarget,b:SceneTarget){
+  const first=2*bodies[a].radius,second=2*bodies[b].radius
+  const distance=frame.centers[a].distanceTo(frame.centers[b])
+  return {first,second,distance,size:second/first,span:distance/first}
+}
+
+export function showComparison(frame:Frame){
+  const panel=document.querySelector<HTMLDetailsElement>('#compare')!
+  if(!panel.open||panel.parentElement!.hidden)return
+  const [a,b]=panel.querySelectorAll('select')
+  if(!a.options.length){
+    for(const select of [a,b])for(const id of catalog)select.add(new Option(bodies[id].name,id))
+    a.value='Earth'
+    b.value='Moon'
+  }
+  const {first,second,distance,size,span}=ratios(frame,a.value as SceneTarget,b.value as SceneTarget)
+  const km=(n:number)=>n.toLocaleString('ko-KR')+' km'
+  const text=['기준 지름 '+km(first)+' (1배)',
+    '비교 지름 '+km(second)+' ('+Number(size.toPrecision(5))+'배)',
+    '중심 거리 약 '+km(Math.round(distance))+' (기준 지름 '+span.toLocaleString('ko-KR',{maximumSignificantDigits:5})+'배)',
+  ].join('\n')
+  const out=panel.querySelector('p')!
+  if(out.textContent!==text)out.textContent=text
 }

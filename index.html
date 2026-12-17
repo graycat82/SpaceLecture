@@ -146,6 +146,12 @@
       <details id="facts"><summary>물성 · 궤도 · 현재 좌표</summary><div></div>
         <p>참고 자료 · <a href="https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/gm_de440.tpc" target="_blank" rel="noopener">DE440 GM</a> · <a href="https://ssd.jpl.nasa.gov/planets/phys_par.html" target="_blank" rel="noopener">JPL 행성</a> · <a href="https://ssd.jpl.nasa.gov/sats/phys_par/" target="_blank" rel="noopener">위성</a> · <a href="https://ssd.jpl.nasa.gov/planets/approx_pos.html" target="_blank" rel="noopener">궤도</a></p>
       </details>
+      <details id="compare"><summary>실제 크기와 거리 비교</summary>
+        <label>기준 천체 <select id="reference"></select></label>
+        <label>비교 천체 <select id="subject"></select></label>
+        <p id="ratios"></p>
+        <p>긴 적도축 지름과 현재 두 중심 사이의 거리입니다. 학습 배율은 적용하지 않습니다.</p>
+      </details>
       <button id="center" data-icon="center">선택 천체로 이동</button>
       <button class="open-map">지표 지도 · 장소 검색</button>
       <form id="site">
@@ -226,9 +232,19 @@
           </div>
           <p id="event-note"></p>
           <button id="schedule">현상 검색</button>
+          <details id="calendar"><summary>현상 달력 · 출몰 방향 비교</summary>
+            <p>위에서 선택한 현상과 현재 관측지를 사용합니다. 달력은 현재 날짜부터, 비교는 지정한 두 날짜의 해와 동반 천체를 보여 줍니다.</p>
+            <label>기간 <select id="calendar-days"><option value="7">7일</option><option value="1">1일</option><option value="30">30일</option></select></label>
+            <button id="calendar-run">달력 보기</button>
+            <label>첫 날짜 <input type="date" id="date-a"></label>
+            <label>둘째 날짜 <input type="date" id="date-b"></label>
+            <button id="compare-run">출몰 방향 비교</button>
+          </details>
           <div id="events" role="status"></div>
         </details>
       </div>
+      <details><summary>관측 조건과 계산 한계</summary><p id="conditions"></p>
+        <a href="credits.html" target="_blank" rel="noopener">자료 출처와 이용 조건 ↗</a></details>
       <details id="rules"><summary>배속과 자동 정지 · 반복</summary>
         <p id="zones"></p>
         <label>배속 <input id="speed-range" type="range" min="-2" max="7.499095" step="any"></label>

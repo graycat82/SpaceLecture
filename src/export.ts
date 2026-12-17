@@ -1,3 +1,4 @@
+import { conditions,confidence } from './confidence'
 import { bodies } from './display'
 import type { Lesson } from './lesson'
 import { rad } from './observation'
@@ -12,11 +13,14 @@ export function exportRatio(w:number,h:number,limit:number,high:boolean,dpr:numb
 }
 
 // PNG iTXt stores the complete, offline-readable credits without covering the sky.
-function attribution(){
+function attribution(s:Lesson){
   const doc=new DOMParser().parseFromString(credits,'text/html')
   for(const a of doc.links)a.append(' ('+a.getAttribute('href')+')')
   const text=Array.from(doc.querySelectorAll('p'),p=>p.textContent).join('\n')
-  const data=new TextEncoder().encode('iTXtCopyright\0\0\0\0\0'+text+'\n'+license)
+  const data=new TextEncoder().encode('iTXtCopyright\0\0\0\0\0'+conditions(s)+'\nUTC '+new Date(s.ms).toISOString()+
+    '\n공전·자세 적용 1900~2100 UTC · 검증 표본 차이는 예측 오차 상한이 아닙니다.\n'+
+    [s.pose.anchor,s.pose.selected,s.clock.watch].filter((id,i,list)=>list.indexOf(id)===i)
+      .map(id=>bodies[id].name+' · '+Object.values(confidence(id)).join(' · ')).join('\n')+'\n'+text+'\n'+license)
   const chunk=new Uint8Array(data.length+8)
   chunk.set(data,4)
   const view=new DataView(chunk.buffer)
@@ -57,7 +61,7 @@ export async function download(image:HTMLCanvasElement,s:Lesson,details:boolean)
   }
   line('SpaceLecture   ·   Maps adapted © Solar System Scope (CC BY 4.0)   ·   NASA / JPL-Caltech / USGS / GSFC · ESA / Gaia · © Olaf Frohn   ·   Credits in PNG',h-size*.55,.78)
   const png=await new Promise<Blob>((resolve,reject)=>image.toBlob(b=>b?resolve(b):reject(),'image/png'))
-  const file=new Blob([png.slice(0,-12),attribution(),png.slice(-12)],{type:'image/png'})
+  const file=new Blob([png.slice(0,-12),attribution(s),png.slice(-12)],{type:'image/png'})
   const a=document.createElement('a')
   a.href=URL.createObjectURL(file)
   const preview=document.querySelector<HTMLImageElement>('#preview')!

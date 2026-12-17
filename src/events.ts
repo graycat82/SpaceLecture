@@ -8,8 +8,8 @@ import { START, END } from './time'
 
 export type Kind='rise'|'solar'|'lunar'|'Mercury'|'Venus'|'shadow'|'mutual'
 export type Query={ms:number;world:World;site:Site;watch?:SceneTarget;second?:SceneTarget;
-  horizon:Horizon;kind:Kind;sign:1|-1;days:number;preview?:boolean;single?:boolean;transit?:boolean}
-export type Entry={ms:number;id:SceneTarget;label:string;passage?:Passage;visible?:boolean}
+  horizon:Horizon;kind:Kind;sign:1|-1;days:number;preview?:boolean;single?:boolean;transit?:boolean;calendar?:boolean}
+export type Entry={ms:number;id:SceneTarget;label:string;passage?:Passage;visible?:boolean;azimuth?:number}
 export type Result={entries:Entry[];notes:string[];samples:number}
 const day=86400000
 
@@ -129,22 +129,29 @@ export function search(q:Query,progress:(n:number)=>void=()=>{}):Result{
   let a=sample(lo),prior:Point|undefined
   if(a.gap<=0)best=a
   let reported=0
-  while(a.t<hi){
-    const speed=prior?a.relative.distanceTo(prior.relative)/(a.t-prior.t):1e-6
-    const step=Math.max(500,Math.min(cap,Math.floor((Math.abs(a.gap)+.1*(a.ra+a.rb))*.55/Math.max(speed,1e-10))))
-    const b=sample(Math.min(hi,a.t+step))
-    if(a.gap>0&&b.gap<=0){inside=root(a,b);best=b}
-    else if(a.gap<=0&&b.gap>0)finish(root(a,b))
-    else if(prior&&prior.gap>0&&b.gap>0&&a.gap>0&&a.gap<prior.gap&&a.gap<=b.gap&&a.gap<.02){
-      // A grazing pair may lie entirely between two positive samples.
-      const m=minimum(prior.t,b.t)
-      if(m.gap<0){inside=root(prior,m);best=m;finish(root(m,b))}
+  // Carry the bracket and open occultation across calendar days. Never insert
+  // a synthetic contact or restart the minimum search at civil midnight.
+  function scan(until:number){
+    while(a.t<until){
+      const speed=prior?a.relative.distanceTo(prior.relative)/(a.t-prior.t):1e-6
+      const step=Math.max(500,Math.min(cap,Math.floor((Math.abs(a.gap)+.1*(a.ra+a.rb))*.55/Math.max(speed,1e-10))))
+      const b=sample(Math.min(hi,a.t+step))
+      if(a.gap>0&&b.gap<=0){inside=root(a,b);best=b}
+      else if(a.gap<=0&&b.gap>0)finish(root(a,b))
+      else if(prior&&prior.gap>0&&b.gap>0&&a.gap>0&&a.gap<prior.gap&&a.gap<=b.gap&&a.gap<.02){
+        // A grazing pair may lie entirely between two positive samples.
+        const m=minimum(prior.t,b.t)
+        if(m.gap<0){inside=root(prior,m);best=m;finish(root(m,b))}
+      }
+      prior=a
+      a=b
+      const fraction=(a.t-lo)/(hi-lo)
+      if(fraction-reported>.02){progress(fraction);reported=fraction}
     }
-    prior=a
-    a=b
-    const fraction=(a.t-lo)/(hi-lo)
-    if(fraction-reported>.02){progress(fraction);reported=fraction}
   }
+  if(q.calendar){
+    for(let t=lo;t<hi;t+=day)scan(Math.min(t+day,hi))
+  }else scan(hi)
   if(best)finish()
   if(!result.entries.length)result.notes.push('검색 구간 내 사건 없음')
   if(Math.abs(end-q.ms)<q.days*day)result.notes.push('자료 범위 경계에서 검색 종료')

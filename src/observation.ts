@@ -115,7 +115,7 @@ export function crossing(start:number,stop:number,step:number,height:(ms:number)
 
 type EventResult = {message:string} & ({ms:number;rising:boolean}|{ms?:undefined;rising?:undefined})
 
-export function findEvent(ms:number, direction:1|-1, world:World, site:Site, secondary:boolean, basis:Horizon|boolean, selected=companion(world),limit=END-1):EventResult {
+export function findEvent(ms:number, direction:1|-1, world:World, site:Site, secondary:boolean, basis:Horizon|boolean, selected=companion(world),limit=END-1,skipMs=1000):EventResult {
   const criterion=typeof basis==='boolean'?(basis?'upper':'center'):basis
   const hour=3600000
   if(secondary && !hasCompanion(world))return {message:'위성 자료 미지원'}
@@ -124,7 +124,7 @@ export function findEvent(ms:number, direction:1|-1, world:World, site:Site, sec
     {Mercury:180,Venus:120,Earth:2,Moon:35,Mars:3,Jupiter:1,Saturn:1,Uranus:2,Neptune:2,Pluto:8}[world]
   const span=days*24*hour
   const end=Math.min(limit,Math.max(START,ms+direction*span))
-  const start=ms+direction*1000
+  const start=ms+direction*skipMs
   if((end-start)*direction<=0) return {message:'자료 범위 밖'}
   const height=(t:number)=>{
     const view=directions(snapshot(t),world,site,selected)

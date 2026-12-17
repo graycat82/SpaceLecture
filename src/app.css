@@ -300,3 +300,11 @@ section:focus { outline:none }
   #clock #custom { width:66px }
   #play-state { max-width:98px; white-space:normal; overflow-wrap:anywhere }
 }
+
+#ratios, #conditions, #events { white-space:pre-line; overflow-wrap:anywhere }
+#compare label, #calendar label { display:flex; align-items:center; justify-content:space-between; gap:6px; margin:8px 0 }
+#compare select, #calendar input { min-width:0; max-width:68% }
+#calendar button { width:100% }
+#calendar input { padding:6px 8px; border:var(--line); border-radius:8px; background:#0b1929 }
+#events > div { color:#c8e6fa; font-variant-numeric:tabular-nums; line-height:1.65 }
+#events h3 { color:#ffda9c; font-size:14px; margin:14px 0 4px }

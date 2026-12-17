@@ -1,3 +1,5 @@
+import { midnight } from './calendar'
+import { contacts,forecast,umbra } from './confidence'
 import { bodies, type SceneTarget } from './display'
 import type { Entry, Kind, Query, Result } from './events'
 import type { Navigation } from './navigation'
@@ -6,14 +8,18 @@ import { wallTime,type Zone } from './time'
 
 const get=(id:string)=>document.getElementById(id)!
 const select=(id:string)=>get(id) as HTMLSelectElement
-type Action='list'|'transit'|1|-1
+type Action='calendar'|'compare'|'list'|'transit'|1|-1
 
 export function eventPanel(watched:()=>SceneTarget|undefined,basis:()=>Horizon,zone:()=>Zone,
   seek:(ms:number)=>void,notify:(s:string)=>void){
   const kind=select('phenomenon'),pair=select('pair'),span=select('span'),direction=select('direction')
   const events=get('events'),status=get('search-status')
+  const dates=['date-a','date-b'].map(id=>get(id) as HTMLInputElement)
+  let comparing=false
+  for(const control of [...dates,get('calendar-days')])control.onchange=()=>stop()
   let request=0,key='',options='',worker:Worker|undefined
   function stop(){
+    comparing=false
     request++
     worker?.terminate()
     worker=undefined
@@ -34,11 +40,19 @@ export function eventPanel(watched:()=>SceneTarget|undefined,basis:()=>Horizon,z
       '현지 관측점에서 두 원반의 겹침을 계산합니다. 지평선 아래 사건도 포함합니다.'
   }
   for(const control of [kind,pair,span,direction])control.onchange=controls
-  const signature=(ms:number,nav:Navigation)=>[ms,nav.anchor,nav.site?.lat,nav.site?.lon,nav.site?.height,
+  const signature=(ms:number,nav:Navigation)=>[comparing?'fixed':ms,nav.anchor,nav.site?.lat,nav.site?.lon,nav.site?.height,
     watched(),basis(),zone(),kind.value,pair.value,direction.value,span.value].join('/')
   function update(ms:number,nav:Navigation){
     if(key&&signature(ms,nav)!==key)stop()
     if(!nav.site||nav.anchor==='Sun')return
+    if(!comparing&&get('calendar').hasAttribute('open')){
+      // Updating defaults follows the scene year without overwriting manual edits.
+      const year=Math.min(2100,new Date(ms).getUTCFullYear())
+      if(dates[0].defaultValue!==year+'-06-21'){
+        dates[0].defaultValue=year+'-06-21'
+        dates[1].defaultValue=year+'-12-21'
+      }
+    }
     const current=nav.anchor+'/'+watched()
     if(current===options)return
     options=current
@@ -74,12 +88,19 @@ export function eventPanel(watched:()=>SceneTarget|undefined,basis:()=>Horizon,z
   function schedule(nav:Navigation,ms:number,action:Action,jump:(t:number,id:SceneTarget)=>void,preview?:(entry:Entry)=>void){
     const {site,anchor:world}=nav
     if(!site||world==='Sun')return
-    seek(ms)
+    const calendar=action==='calendar'||action==='compare'
+    if(action==='compare')stop()
+    else seek(ms)
     update(ms,nav)
+    comparing=action==='compare'
+    let starts:number[]|undefined
+    try{
+      if(calendar)starts=comparing?[...new Set(dates.map(d=>midnight(d.value,zone())))]:[midnight(wallTime(ms,zone()).slice(0,10),zone())]
+    }catch{events.textContent='1900~2100 UTC 범위의 날짜를 선택하세요.';return}
     key=signature(ms,nav)
     const q:Query={preview:!!preview,world,site,ms,watch:watched(),horizon:basis(),second:pair.value as SceneTarget,
-      kind:action==='list'?kind.value as Kind:'rise',single:action!=='list',transit:action==='transit',
-      sign:typeof action==='number'?action:Number(direction.value)===-1&&kind.value!=='rise'?-1:1,days:Number(span.value)}
+      calendar,kind:action==='list'||action==='calendar'?kind.value as Kind:'rise',single:!calendar&&action!=='list',transit:action==='transit',
+      sign:typeof action==='number'?action:Number(direction.value)===-1&&kind.value!=='rise'?-1:1,days:comparing?1:calendar?Number(select('calendar-days').value):Number(span.value)}
     const serial=request
     const valid=()=>serial===request&&signature(ms,nav)===key
     status.hidden=false
@@ -90,6 +111,12 @@ export function eventPanel(watched:()=>SceneTarget|undefined,basis:()=>Horizon,z
       stop()
       events.textContent='자료 로드 또는 계산 실패 · 다시 검색하세요.'
       notify(events.textContent)
+      if(calendar){
+        const retry=document.createElement('button')
+        retry.textContent='다시 검색'
+        retry.onclick=()=>{notify('');get(action+'-run').click()}
+        events.append(retry)
+      }
     }
     try{
       worker=new Worker(new URL('./events.worker.ts',import.meta.url),{type:'module'})
@@ -127,16 +154,40 @@ export function eventPanel(watched:()=>SceneTarget|undefined,basis:()=>Horizon,z
           return
         }
         const start=performance.now()
-        events.textContent=zone()+' · 시각을 선택하면 해당 방향을 봅니다.'
+        events.textContent=zone()+(comparing?' · 같은 지점의 출몰 방향':' · 시각을 선택하면 해당 방향을 봅니다.')
+        if(calendar&&q.kind==='rise')events.append('\n방위각은 북쪽 0°에서 동쪽으로 잽니다.')
+        if(q.kind!=='rise')events.append('\n'+contacts+(q.kind==='lunar'?' '+umbra:''))
+        const lastDay=starts?Math.max(...starts)+q.days*86400000-1:
+          q.kind!=='rise'&&q.sign>0?ms+q.days*86400000:ms
+        const latest=result.entries.reduce((t,e)=>Math.max(t,e.ms),lastDay)
+        if(forecast(latest))events.append('\n'+forecast(latest))
         for(const note of result.notes){
           const p=document.createElement('p')
           p.textContent=note
           events.append(p)
         }
+        // A date without crossings is meaningful, especially at polar sites.
+        const groups=new Map<string,HTMLElement>()
+        if(starts){
+          for(const start of starts)for(let i=0;i<q.days;i++){
+            const t=start+i*86400000
+            if(t>=Date.UTC(2101,0,1))break
+            const date=wallTime(t,zone()).slice(0,10)
+            const title=document.createElement('h3'),group=document.createElement('div')
+            title.textContent=date
+            events.append(title,group)
+            groups.set(date,group)
+          }
+        }
         for(const entry of result.entries){
           const button=document.createElement('button')
           const stamp=wallTime(entry.ms,zone()).slice(0,19).replace('T',' ')
-          if(entry.visible===undefined)button.textContent=entry.label+'　'+stamp
+          const group=groups.get(stamp.slice(0,10))??events
+          if(entry.azimuth!==undefined){
+            const line=stamp.slice(11)+' · '+entry.label+' '+entry.azimuth.toFixed(2)+'°'
+            if(comparing){group.append(line+'\n');continue}
+            button.textContent=line
+          }else if(entry.visible===undefined)button.textContent=entry.label+'　'+stamp
           else{
             const date=document.createElement('span')
             date.textContent=stamp+(entry.visible?' · 지평선 위':' · 지평선 아래')
@@ -145,11 +196,13 @@ export function eventPanel(watched:()=>SceneTarget|undefined,basis:()=>Horizon,z
           button.dataset.ms=String(entry.ms)
           button.dataset.visible=String(entry.visible)
           button.onclick=()=>{if(valid())jump(entry.ms,entry.id)}
-          events.append(button)
+          group.append(button)
         }
+        for(const group of groups.values())if(!group.hasChildNodes())group.textContent=q.kind==='rise'?'출몰 없음':'접촉·최대 기록 없음'
+        if(calendar)events.scrollIntoView({block:'start'})
         events.dataset.timing=JSON.stringify({load:data.load,compute:data.compute,samples:result.samples,render:performance.now()-start})
       }
-      worker.postMessage({request:serial,q})
+      worker.postMessage({request:serial,q,dates:starts})
     }catch{fail()}
   }
   return {schedule,update,stop}

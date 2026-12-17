@@ -115,6 +115,10 @@
 
 @media (pointer:coarse), (max-width:760px) {
   #play-state { display:none }
+  /* Keep the date picker and selection arrows clear of the sticky close button. */
+  #calendar label, #compare label { margin-right:52px; flex-wrap:wrap }
+  #calendar button { width:calc(100% - 52px) }
+  #calendar input { width:180px; max-width:100% }
   #clock #read-time { white-space:pre-line; line-height:1.28 }
   #clock { gap:4px }
   #clock #play { min-width:44px }
