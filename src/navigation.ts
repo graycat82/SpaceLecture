@@ -1,3 +1,4 @@
+import { sightline } from './apparent'
 import { Matrix4, Quaternion, Vector3 } from 'three'
 import { bodies,isSatellite, type SceneTarget as Target } from './display'
 import type { snapshot } from './ephemeris'
@@ -5,6 +6,8 @@ import type { Group,overview } from './systems'
 import { fixed, geodetic, localAxes, type Site } from './observer'
 
 export type Frame = ReturnType<typeof snapshot>
+// The frame owns immutable body rotations. Centres and scales belong to the displayed eye.
+export type DiscView={id:Target;center:Vector3;scale:number;pixels:number}
 export const targets = Object.keys(bodies) as Target[]
 export const pole = new Vector3(0,0,1)
 const up = new Vector3(0,1,0)
@@ -46,7 +49,9 @@ function arc(from: Vector3,to: Vector3,t: number) {
 function horizon(site: Site, yaw: number, pitch: number) {
   const axes = localAxes(site.lat,site.lon)
   const forward = axes.north.multiplyScalar(Math.cos(yaw)).addScaledVector(axes.east,Math.sin(yaw))
-  return look(forward.multiplyScalar(Math.cos(pitch)).addScaledVector(axes.up,Math.sin(pitch)),axes.up)
+  // The perpendicular remains defined when the camera points exactly straight up.
+  const vertical=axes.up.clone().multiplyScalar(Math.cos(pitch)).addScaledVector(forward,-Math.sin(pitch))
+  return look(forward.multiplyScalar(Math.cos(pitch)).addScaledVector(axes.up,Math.sin(pitch)),vertical)
 }
 
 type Destination=NonNullable<ReturnType<typeof overview>>
@@ -72,6 +77,7 @@ export class Navigation {
   private earthView = false
   private yaw = 0
   private pitch = 0
+  roll = 0
   speed = 1
 
   // Store space poses relative to the anchor, surface headings relative to north.
@@ -124,6 +130,7 @@ export class Navigation {
   }
 
   cancel() {
+    this.roll=0
     this.flight = undefined
     this.pivot=false
     this.tracking = this.earthView = false
@@ -134,20 +141,25 @@ export class Navigation {
     if(!this.site)return
     this.cancel()
     this.yaw=azimuth
-    this.pitch=clamp(altitude,-Math.PI/2+.0001,Math.PI/2-.0001)
+    this.pitch=clamp(altitude,-Math.PI/2,Math.PI/2)
   }
 
-  focus(f: Frame,id: Target,track: boolean) {
+  focus(f: Frame,id: Target,track: boolean,air=true) {
+    const direction=sightline(f,this.anchor,this.offset,id,this.site,air)
     if (this.site) {
-      const local = this.center(f,id).applyMatrix3(f.rotation[this.anchor].clone().transpose()).normalize()
-      const axes = localAxes(this.site.lat,this.site.lon)
-      this.yaw = Math.atan2(local.dot(axes.east),local.dot(axes.north))
-      this.pitch = Math.asin(clamp(local.dot(axes.up),-.9999,.9999))
-    }
+      const local=direction.applyMatrix3(f.rotation[this.anchor].clone().transpose())
+      const axes=localAxes(this.site.lat,this.site.lon)
+      const east=local.dot(axes.east),north=local.dot(axes.north)
+      const horizontal=Math.hypot(east,north)
+      // Retain heading at the zenith instead of imposing an artificial altitude limit.
+      if(horizontal>local.length()*1e-12)this.yaw=Math.atan2(east,north)
+      this.pitch=Math.atan2(local.dot(axes.up),horizontal)
+      this.rotation.setFromRotationMatrix(new Matrix4().setFromMatrix3(f.rotation[this.anchor]))
+        .multiply(horizon(this.site,this.yaw,this.pitch))
+    }else this.rotation.copy(look(direction))
     this.cancel()
-    this.selected = id
-    this.tracking = track
-    this.rotation.copy(look(this.center(f,id)))
+    this.selected=id
+    this.tracking=track
   }
 
   // Change reference frame without changing the eye or viewing direction.
@@ -185,32 +197,38 @@ export class Navigation {
   }
 
   // Intersect the reference ellipsoid analytically rather than picking mesh facets.
-  pick(f: Frame,ray: Vector3,displayScale:(id:Target)=>number=()=>1) {
+  pick(f: Frame,ray: Vector3,discs?:readonly DiscView[]) {
     if (this.flight || this.site) return
-    let nearest = Infinity
-    let hit: {id: Target; site: Site} | undefined
-    for (const id of targets) {
-      const inverse = f.rotation[id].clone().transpose()
-      const p = this.center(f,id).negate().applyMatrix3(inverse)
-      const v = ray.clone().applyMatrix3(inverse)
-      const scale=displayScale(id)
-      const radii = new Vector3(radius(id),bodies[id].middle,bodies[id].polar).multiplyScalar(scale)
-      const origin = p.clone().divide(radii), step = v.clone().divide(radii)
-      const dot = origin.dot(step)
-      const disc = dot*dot-step.lengthSq()*(origin.lengthSq()-1)
-      if (disc<0 || dot>=0) continue
-      const distance = (-dot-Math.sqrt(disc))/step.lengthSq()
-      if (distance>=0 && distance<nearest) {
-        nearest = distance
-        hit = { id,site:coordinates(id,p.addScaledVector(v,distance).divideScalar(scale)) }
+    const views=discs??targets.map(id=>({id,center:sightline(f,this.anchor,this.offset,id),scale:1,pixels:Infinity}))
+    let nearest=Infinity
+    let hit: {id: Target; site?: Site} | undefined
+    for(const {id,center,scale,pixels} of views){
+      const inverse=f.rotation[id].clone().transpose()
+      const axes=new Vector3(radius(id),bodies[id].middle,bodies[id].polar)
+      const origin=center.clone().negate().applyMatrix3(inverse).divide(axes).divideScalar(scale)
+      const step=ray.clone().applyMatrix3(inverse).divide(axes).divideScalar(scale)
+      // Closest approach in unit-sphere space avoids subtracting astronomical squared distances.
+      const along=-origin.dot(step)/step.lengthSq()
+      if(along<=0)continue
+      const closest=origin.addScaledVector(step,along)
+      const chord=1-closest.lengthSq()
+      if(chord<0)continue
+      const half=Math.sqrt(chord/step.lengthSq())
+      const distance=along-half
+      if(distance<0||distance>=nearest)continue
+      nearest=distance
+      const point=closest.addScaledVector(step,-half).multiply(axes)
+      hit={id,site:pixels<1||id==='Sun'?undefined:coordinates(id,point)}
+    }
+    this.pin=undefined
+    if(hit){
+      this.cancel()
+      this.selected=hit.id
+      if(hit.site){
+        this.rebase(f,hit.id)
+        this.pin={...hit.site,height:floorHeight(hit.id)}
       }
     }
-    if (hit) {
-      this.cancel()
-      this.rebase(f,hit.id)
-      this.selected = hit.id
-      this.pin = hit.id==='Sun' ? undefined : {...hit.site,height:floorHeight(hit.id)}
-    } else this.pin = undefined
     return hit?.id
   }
 
@@ -312,7 +330,7 @@ export class Navigation {
   }
 
   private follow(f: Frame,id:Target,dt:number,acceleration=1) {
-    const goal=look(this.center(f,id))
+    const goal=look(sightline(f,this.anchor,this.offset,id))
     const maxTurn=dt*(4+8*ease(acceleration))
     this.rotation.rotateTowards(goal,Math.min(.21,maxTurn)*acceleration)
   }
@@ -358,7 +376,7 @@ export class Navigation {
     }))*.65)*this.speed
   }
 
-  update(f: Frame,dt: number,keys: Set<string>,seek=false,stick?:{x:number;y:number;lift:number}) {
+  update(f: Frame,dt: number,keys: Set<string>,seek=false,stick?:{x:number;y:number;lift:number},air=true) {
     const input=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b))
     const direction=new Vector3(input('KeyD','KeyA'),input('KeyE','KeyQ'),input('KeyW','KeyS'))
     if(stick){
@@ -400,14 +418,25 @@ export class Navigation {
       if(t===1) this.flight=undefined
     } else if(this.site) {
       this.offset.copy(surfacePoint(this.anchor,this.site)).applyMatrix3(f.rotation[this.anchor])
-      if(this.tracking) this.focus(f,this.selected,true)
-      this.rotation.setFromRotationMatrix(new Matrix4().setFromMatrix3(f.rotation[this.anchor]))
+      if(this.tracking){
+        // Azimuth flips by half a turn at zenith. Transport the previous right
+        // axis across the pole, then level gradually without moving the target.
+        const stabilize=!seek&&(Math.abs(this.pitch)>1.53||this.roll!==0)
+        const right=stabilize?new Vector3(1,0,0).applyQuaternion(this.rotation):undefined
+        this.focus(f,this.selected,true,air)
+        if(right){
+          right.applyQuaternion(this.rotation.clone().invert())
+          const angle=Math.atan2(right.y,right.x)
+          this.roll=Math.sign(angle)*Math.max(0,Math.abs(angle)-dt*1.5)
+          this.rotation.multiply(new Quaternion().setFromAxisAngle(pole,this.roll))
+        }
+      }else this.rotation.setFromRotationMatrix(new Matrix4().setFromMatrix3(f.rotation[this.anchor]))
         .multiply(horizon(this.site,this.yaw,this.pitch))
     } else {
       if(this.earthView) this.offset.copy(f.centers.Earth).sub(f.centers.Moon).setLength(4*radius('Moon'))
       if(this.earthView || this.tracking) {
         // A manual calendar edit replaces the whole observation synchronously.
-        if(seek) this.rotation.copy(look(this.center(f,this.selected)))
+        if(seek) this.rotation.copy(look(sightline(f,this.anchor,this.offset,this.selected)))
         else this.follow(f,this.selected,dt)
       }
     }

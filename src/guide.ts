@@ -1,7 +1,8 @@
 import { bodies, guides, type Settings, type SceneTarget } from './display'
 import { snapshot } from './ephemeris'
 import type { Frame, Navigation } from './navigation'
-import { companion, directions, horizonDip, rad, refraction } from './observation'
+import { displayAltitude } from './apparent'
+import { companion, directions, horizonDip, rad } from './observation'
 import { START, END } from './time'
 
 // Perspective projection in the local east/north/up frame, independent of display scale.
@@ -29,13 +30,15 @@ export function createGuide(){
     const selected=watch??companion(world)
     const path=values.sunPath||values.moonPath&&selected
     const station=[world,site.lat,site.lon,site.height,selected].join('/')
-    const key=[station,yaw,pitch,scope,w,h,values.air,...flags,path?ms:0].join('/')
+    const key=[station,yaw,pitch,nav.roll,scope,w,h,values.air,...flags,path?ms:0].join('/')
     if(key===previous)return
     previous=key
     const focal=h/(2*Math.tan((scope?1.5:19)*rad))
+    // Match the camera's temporary roll while tracking through the zenith.
+    const c=Math.cos(nav.roll),s=Math.sin(nav.roll)
     const point=(az:number,alt:number)=>{
       const p=project(az,alt,yaw,pitch,focal)
-      if(p)return [w/2+p[0],h/2+p[1]]
+      if(p)return [w/2+c*p[0]-s*p[1],h/2+s*p[0]+c*p[1]]
     }
     const parts:string[]=[]
     function text(p:number[]|undefined,label:string,offset=0){
@@ -78,8 +81,7 @@ export function createGuide(){
       function trace(which:'sun'|'other',color:string){
         const points=series.map(s=>{
           const {azimuth,altitude}=s[which]
-          const bend=world==='Earth'&&values.air?refraction(site!.height,altitude):0
-          return point(azimuth,altitude+bend)
+          return point(azimuth,displayAltitude(world,site!,values.air,altitude))
         })
         line(points,color)
         const p=points[index]

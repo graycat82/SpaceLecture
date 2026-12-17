@@ -8,7 +8,8 @@ import { guides as surfaceOptions, bodies, isSatellite, keys, options, persist, 
 import { createScene } from './scene'
 import { utcTime } from './time'
 import { maskLabel } from './occultation'
-import { observe, refraction, flux, solarMask } from './observation'
+import { displayAltitude } from './apparent'
+import { observe, flux, solarMask } from './observation'
 import { timeline } from './timeline'
 import { Navigation, surfacePoint, targets, approachRange, floorHeight } from './navigation'
 import './app.css'
@@ -183,19 +184,19 @@ async function start() {
   window.addEventListener('online',()=>notify('연결 복구 · 표시 설정에서 품질을 변경할 수 있습니다.'))
   document.addEventListener('visibilitychange',()=>{
     last=performance.now()
-    time.suspend(lost)
+    time.suspend(lost,frame.ms)
     if(!document.hidden)void compatible().catch(()=>notify('연결을 확인하세요. 버전 확인에 실패했습니다.'))
   })
   canvas.addEventListener('webglcontextlost',event=>{
     event.preventDefault()
     lost=true
     conserve()
-    time.suspend(true)
+    time.suspend(true,frame.ms)
     recover('그래픽 연결이 끊겨 관측을 정지했습니다. 복구를 기다리거나 다시 불러오세요.')
   })
   canvas.addEventListener('webglcontextrestored',()=>{
     lost=false
-    time.suspend(false)
+    time.suspend(false,frame.ms)
     recovery.hidden=true
     notify('그래픽 연결을 복원했습니다.')
   })
@@ -291,7 +292,7 @@ async function start() {
       nav.pin=undefined
       if(kind==='fly') nav.fly(frame,id)
       else {
-        nav.focus(frame,id,kind==='track')
+        nav.focus(frame,id,kind==='track',values.air)
         if(nav.center(frame,id).length()>1000*bodies[id].radius)
           notify(compact.matches?'천체 정보에서 선택 천체로 이동하세요.':'먼 거리에서는 천체가 작게 보입니다. G 키로 접근하세요.')
       }
@@ -311,8 +312,8 @@ async function start() {
     const target=other?view.other:view.sun
     scene.prepare(other??'Sun')?.catch(()=>notify('천체 지도를 불러오지 못했습니다.'))
     if(crossing)scope.checked=false
-    const bend=nav.anchor==='Earth' && values.air?refraction(nav.site.height,target.altitude):0
-    nav.face(target.azimuth,target.altitude+(crossing ? .03 : bend))
+    const altitude=displayAltitude(nav.anchor,nav.site,values.air,target.altitude)
+    nav.face(target.azimuth,crossing?target.altitude+.03:altitude)
     panel()
     canvas.focus()
   }
@@ -348,7 +349,9 @@ async function start() {
   }
 
   const input=controls(canvas,nav,()=>panel(),(x,y)=>{
-    const hit=nav.pick(frame,scene.ray(x,y),scene.displayScale)
+    if(opening||lost||canvas.hasAttribute('aria-busy'))return
+    const hit=scene.pick(nav,x,y)
+    if(hit&&hit!=='Sun'&&!nav.pin)notify('원반이 너무 작습니다. 선택 천체로 접근한 뒤 지점을 다시 선택하세요.')
     if(hit==='Sun')notify('태양은 외부 관측만 가능합니다.')
   },()=>{revision++},()=>toggleMode(!!ui.hidden))
   resetInput=()=>{input.reset();held.clear()}
@@ -520,7 +523,7 @@ async function start() {
     }
     if(orbitRequest){orbitRequest=undefined;canvas.removeAttribute('aria-busy')}
     if(ms!==frame.ms)frame=snapshot(ms)
-    nav.update(frame,dt,held,time.takeEdit(),input.axis)
+    nav.update(frame,dt,held,time.takeEdit(),input.axis,values.air)
     refreshLayout(nav)
     if(!nav.site && scope.checked)scope.checked=false
     const view=render(dt)

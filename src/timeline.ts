@@ -142,9 +142,13 @@ export function timeline(initial:number, stopped:boolean, notify:(s:string)=>voi
   slider.onchange=()=>{slider.value='0'; base=current()}
   slider.onfocus=()=>{base=current()}
   // Context loss and a background tab may overlap. Resume only after both clear.
-  function suspend(lost:boolean){
+  function suspend(lost:boolean,frameMs:number){
     const blocked=lost||document.hidden
     if(blocked===suspended)return
+    // A visibility event can arrive between animation frames. Freeze the displayed
+    // instant, not a later wall-clock sample that was never shown to the observer.
+    if(blocked&&!paused&&!waiting&&!edited)
+      clock=new SimulationClock(frameMs,performance.now(),0,clock.rule)
     suspended=blocked
     playback(paused||clock.rule?.kind==='stop'&&current()===clock.rule.at)
     if(!blocked&&!paused)notify('중단된 동안 시계를 정지했습니다.')

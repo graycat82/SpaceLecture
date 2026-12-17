@@ -1,4 +1,5 @@
-import { apparentCenter } from './apparent'
+export { refraction } from './apparent'
+import { apparentCenter, refraction } from './apparent'
 import { Vector3 } from 'three'
 import { bodies, catalog, parentOf, isSatellite, type SceneTarget as Target } from './display'
 import { snapshot } from './ephemeris'
@@ -59,12 +60,6 @@ export function observe(frame:Frame,world:World,site:Site,selected=companion(wor
   const incidence=Math.PI/2-sun.altitude
   const direct=normal*Math.max(0,Math.sin(sun.altitude))*(1-mask.fraction)*transmission
   return {sun,other,mask,normal,incidence,direct,transmission,ringRadius,reflected}
-}
-
-// Standard 34 arcminutes at sea level, attenuated with altitude. The visual
-// atmosphere switch is independent of the chosen event definition.
-export function refraction(height:number,elevation=0){
-  return 34/60*rad*Math.exp(-height/8-Math.max(0,elevation)*16)
 }
 
 export type Horizon='center'|'upper'|'disc'|'lower'

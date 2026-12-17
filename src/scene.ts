@@ -14,10 +14,12 @@ import { orbitLines } from './orbitLines'
 import { members } from './systems'
 import moonCode from './moon.glsl?raw'
 import { bodies, isSatellite, parentOf, type Settings, type SceneTarget as Target } from './display'
-import { type Navigation, targets, surfacePoint, coordinates } from './navigation'
+import { type Navigation, type DiscView, targets, surfacePoint, coordinates } from './navigation'
 import { makeRing } from './rings'
 import profile from './rings.glsl?raw'
-import { apparentSun, flux, refraction } from './observation'
+import { localAxes } from './observer'
+import { sightline } from './apparent'
+import { apparentSun, flux } from './observation'
 import { blockerCenter, candidates, maskAt } from './occultation'
 import { bounce, ringLight } from './lighting'
 import shadowCode from './shadow.glsl?raw'
@@ -245,15 +247,18 @@ export async function createScene(canvas: HTMLCanvasElement) {
     })
   }
 
-  function ray(x: number,y: number) {
+  // Publish only completed draws. A pending map must not replace the last pick projection.
+  const unproject=new Matrix4()
+  let presented:{frame:Frame;discs:DiscView[]}|undefined
+  function pick(nav:Navigation,x:number,y:number){
+    if(!presented)return
     const rect=canvas.getBoundingClientRect()
-    return new Vector3((x-rect.left)*2/rect.width-1,1-(y-rect.top)*2/rect.height,.5)
-      .unproject(camera).normalize()
+    const ray=new Vector3((x-rect.left)*2/rect.width-1,1-(y-rect.top)*2/rect.height,.5)
+      .applyMatrix4(unproject).normalize()
+    return nav.pick(presented.frame,ray,presented.discs)
   }
 
   let blend=0
-  const scales=new Map<Target,number>()
-  const displayScale=(id:Target)=>scales.get(id)??1
   function draw(frame: Frame, nav: Navigation, settings: Settings, guides: boolean, dt: number, fixedExposure=false, telescope=false, learning=false, outputRatio?:number) {
     const w=canvas.clientWidth, h=canvas.clientHeight
     const ratio=Math.min(outputRatio??quality.sample(dt,devicePixelRatio),limit/w,limit/h)
@@ -299,13 +304,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
         .applyMatrix3(frame.rotation[nav.anchor])
     }
     const sorted = models.map(model=>{
-      const center=model.id==='Sun'?solar.clone():
-        blockerCenter(frame,nav.anchor,model.id,eye).clone().sub(frame.centers[nav.anchor]).sub(nav.offset)
-      if(site && nav.anchor==='Earth' && settings.air && model.id!=='Earth'){
-        const elevation=Math.asin(Math.max(-1,Math.min(1,up.dot(center)/center.length())))
-        const bend=refraction(site.height,elevation)
-        center.applyAxisAngle(center.clone().cross(up).normalize(),bend)
-      }
+      const center=sightline(frame,nav.anchor,nav.offset,model.id,site,settings.air,eye)
       return {...model,center,range:center.length()/bodies[model.id].radius}
     }).sort((x,y)=>y.center.length()-x.center.length())
     // Physical distances never include the teaching scale. Ease back to
@@ -324,7 +323,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
 
     u.solarPole.value.copy(pole).applyMatrix3(frame.rotation.Sun)
     u.solarRadius.value=bodies.Sun.radius/solar.length()
-    u.solarDirection.value.copy(solar).normalize()
+    // Halo and glare follow the displayed Sun, not the unbent light path.
+    u.solarDirection.value.copy(sorted.find(m=>m.id==='Sun')!.center).normalize()
     if(site)u.zenith.value.copy(up)
     else u.zenith.value.copy(u.center.value).negate()
     const altitude=site?.height??(range-1)*bodies[target].radius
@@ -450,6 +450,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const foreground=sorted.filter(item=>item.range<35)
     // Keep the whole label clear of a foreground disc, including its edges.
     const labelMargin=2*Math.tan(fov*Math.PI/360)*70/h
+    const discs:DiscView[]=[]
+    let selectedScale=1
     for(const [index,{id,mesh,uniforms,ring,ringInputs,center:p,range:r}] of sorted.entries()){
       // Do not let enlarged discs swallow a neighbouring marker in an overview.
       let limitScale=scoped && !inView(id)?1:r*.38
@@ -459,7 +461,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
         }
       }
       const scale=1+blend*Math.max(0,Math.min(limitScale,Math.max(1.14,r*.012))-1)
-      scales.set(id,scale)
+      if(id===nav.selected)selectedScale=scale
       const size=4*scale/r
       const screen=p.clone().setLength(4).project(camera)
       const visible=screen.z<1 && Math.abs(screen.x)<1.15 && Math.abs(screen.y)<1.15
@@ -496,6 +498,9 @@ export async function createScene(canvas: HTMLCanvasElement) {
           requestMap(id)
       }
       mesh.visible=!(local.coverage.value===1 && id===target) && !!textures[id]
+      // Near the surface the terrain shader replaces the globe but remains pickable.
+      if(mesh.visible||terrain.visible&&id===target)
+        discs.push({id,center:p,scale,pixels:Math.min(pixels,pixels/ratio)})
       mesh.renderOrder=index*2
       mesh.position.copy(p).setLength(4)
       mesh.scale.set(size,size*bodies[id].polar/bodies[id].radius,size*bodies[id].middle/bodies[id].radius)
@@ -539,18 +544,25 @@ export async function createScene(canvas: HTMLCanvasElement) {
     const tracks=drawOrbits(guides && settings.orbit && !terrain.visible?group:[],frame,nav,focalPixels)
     let marker: Vector3 | undefined
     if(nav.pin && guides) {
-      const p=surfacePoint(nav.anchor,nav.pin).applyMatrix3(frame.rotation[nav.anchor])
-      const relative=p.clone().add(nav.center(frame,nav.anchor))
-      if(relative.dot(p)<0) marker=relative.setLength(4).project(camera)
+      const disc=discs.find(d=>d.id===nav.anchor)
+      const p=surfacePoint(nav.anchor,{...nav.pin,height:0}).applyMatrix3(frame.rotation[nav.anchor])
+      const normal=localAxes(nav.pin.lat,nav.pin.lon).up.applyMatrix3(frame.rotation[nav.anchor])
+      if(disc){
+        const relative=p.multiplyScalar(disc.scale).add(disc.center)
+        if(relative.dot(normal)<0)marker=relative.setLength(4).project(camera)
+      }
     }
     renderer.render(scene,camera)
+    unproject.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse)
+    presented={frame,discs}
     if(import.meta.env.PROD && diagnostics){
       const {memory,render}=renderer.info
       const mesh=selected.mesh
       canvas.dataset.appearance=JSON.stringify({
         mapBytes:mapBytes([...Object.values(textures),cloudsMap,night,ocean,venusClouds,u.sky.value,u.patterns.value]),
         cap,earthWidth:(day.image as ImageBitmap).width,cloudWidth:(cloudsMap.image as ImageBitmap).width,cloudShadow:u.shadow.value,
-        ms:frame.ms,exposure:u.exposure.value,detail:u.detail.value,drift:u.drift.value,
+        projection:selected.mesh.position.clone().project(camera).toArray(),scale:selectedScale,
+        pin:nav.pin,ms:frame.ms,exposure:u.exposure.value,detail:u.detail.value,drift:u.drift.value,
         wind:selected.uniforms.wind.value,diameter:selected.uniforms.discSize.value,
         segments:mesh.geometry.parameters.widthSegments,
         ringSide:selected.ring?.material.uniforms.eye.value.z,
@@ -560,12 +572,12 @@ export async function createScene(canvas: HTMLCanvasElement) {
       })
       canvas.dataset.resources=[memory.textures,memory.geometries,render.triangles,render.calls,ratio].join(',')
     }
-    const localEye=selected.center.clone().negate().applyMatrix3(frame.rotation[nav.selected].clone().transpose())
-    return {phase,labels,scale:displayScale(nav.selected),height:coordinates(nav.selected,localEye).height,marker}
+    const localEye=nav.center(frame,nav.selected).negate().applyMatrix3(frame.rotation[nav.selected].clone().transpose())
+    return {phase,labels,scale:selectedScale,height:coordinates(nav.selected,localEye).height,marker}
   }
   const gl=renderer.getContext()
   const limit=Math.min(renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
     ...gl.getParameter(gl.MAX_VIEWPORT_DIMS))
   const diagnostics=new URLSearchParams(location.search).has('metrics')
-  return { prepare, prepareView, ray, draw, displayScale, limit, quality }
+  return { prepare, prepareView, pick, draw, limit, quality }
 }

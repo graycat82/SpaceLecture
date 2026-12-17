@@ -1,3 +1,4 @@
+import { localAxes, type Site } from './observer'
 import { AstroTime } from 'astronomy-engine'
 import { Vector3 } from 'three'
 import { bodies, type SceneTarget } from './display'
@@ -56,4 +57,28 @@ export function apparentCenter(frame:Frame,world:SceneTarget,id:SceneTarget,eye=
   if(!view?.origin.equals(eye))group.set(key,view=observer(frame,world,eye))
   const corrected=view.center(id)
   return distance<=limit?corrected:corrected.clone().lerp(raw,distance/limit-1)
+}
+
+// Standard horizon refraction. Event criteria choose independently of the visual switch.
+export function refraction(height:number,elevation=0){
+  return 34/60*(Math.PI/180)*Math.exp(-height/8-Math.max(0,elevation)*16)
+}
+
+export function displayAltitude(world:SceneTarget,site:Site,air:boolean,altitude:number){
+  return altitude+(world==='Earth'&&air?refraction(site.height,altitude):0)
+}
+
+// Camera-relative apparent vector. Keep the anchor offset precise at metre heights.
+// Only visual directions bend, never the vectors used for light or collision tests.
+export function sightline(frame:Frame,world:SceneTarget,offset:Vector3,id:SceneTarget,
+  site?:Site,air=true,eye=frame.centers[world].clone().add(offset)){
+  if(id===world)return offset.clone().negate()
+  const v=apparentCenter(frame,world,id,eye).clone().sub(frame.centers[world]).sub(offset)
+  if(site&&world==='Earth'&&air){
+    const up=localAxes(site.lat,site.lon).up.applyMatrix3(frame.rotation[world])
+    const axis=v.clone().cross(up)
+    const altitude=Math.atan2(up.dot(v),axis.length())
+    if(axis.lengthSq()>0)v.applyAxisAngle(axis.normalize(),displayAltitude(world,site,air,altitude)-altitude)
+  }
+  return v
 }
