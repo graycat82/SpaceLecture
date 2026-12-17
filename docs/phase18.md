@@ -105,3 +105,15 @@ node scripts/encode-basis.mjs --publish
 - Three.js 텍스처 수는 최대 13개였다. 왕복 후 227개 표본에서 6~7개로 줄었고 지오메트리는 7개로 일정했다. 지도 메모리 추정치는 최대 228.1MB에서 마지막 159.4MB로 줄었다. 궤도 버퍼 크기와 지오메트리 수는 GPU 드라이버 내부의 전체 버퍼 할당량을 나타내지 않는다.
 - Chrome의 usedJSHeapSize 보고값은 전체 16.0~54.6MB, 마지막 10개 표본 22.0~46.8MB였다. 이 조건에서 지속적으로 증가하는 경향은 관찰되지 않았다. 프로세스 전체 메모리와 실물 VRAM 사용량은 따로 측정하지 않았다.
 - 로컬 근거는 `reports/phase18/checks.log`, `check-*.log`, `clean/reports/phase18/`의 그래픽·배포 검사, benchmark.json과 endurance.json에 보관했다.
+
+## 실제 공개 검증
+
+[Actions 49957467538](https://github.com/graycat82/SpaceLecture/actions/runs/49957467538)의 verify와 deploy가 성공했다. [공개 앱](https://graycat82.github.io/SpaceLecture/)의 [버전](https://graycat82.github.io/SpaceLecture/version.json)은 `68c6cfc514aebe35f4f7f00eaff1fafd1e28d9c6`와 일치했다. 이후 검증 기록만 변경하는 커밋은 워크플로의 경로 제외 규칙에 따라 다시 배포하지 않는다.
+
+| Windows 브라우저 | 첫 화면 ms | 초기 전송 바이트 | 요청·콘솔·실행 오류 |
+|---|---:|---:|---:|
+| Chrome 159.0.8154.59 | 2882.9 | 9,588,015 | 0 |
+| Edge 159.0.4402.55 | 2633.0 | 9,588,015 | 0 |
+| Firefox 162.0 | 3487.0 | 9,588,015 | 0 |
+
+각 브라우저의 새 컨텍스트에서 첫 접속, 새로고침, 신규 공유 링크의 첫 개기일식 프레임, 선택 필드가 빠진 구형 v1 링크, PNG 내려받기, Worker 사건 검색, 은하수 4K KTX2 → 8K WebP → 끔, 1900년과 2100년을 포함한 궤도 자료 5개 구간, 토성 접근, 라이선스 페이지를 확인했다. Worker·로더·변환 JS, KTX2, WASM은 모두 HTTP 200이며 각각 application/javascript, image/ktx2, application/wasm으로 제공됐다. 브라우저별 기록과 PNG는 `reports/phase18/pages-*`에 보관했다.
