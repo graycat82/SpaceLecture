@@ -29,6 +29,7 @@
     "verify:explore": "node scripts/explore.mjs",
     "verify:families": "node scripts/families.mjs",
     "verify:systems": "node scripts/systems.mjs",
+    "verify:materials": "node scripts/materials.mjs",
     "verify:surface": "node scripts/surface.mjs",
     "verify:surface-cycles": "node scripts/surface-cycles.mjs",
     "verify:appearance": "node scripts/appearance.mjs",

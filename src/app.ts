@@ -752,7 +752,7 @@ async function start() {
       el('#numbers').textContent=info
       el('#status').textContent=status
       el('#info h2').textContent=body.name+' · '+id
-      el('#description').textContent=body.description+(body.giant?' 구름층 위 50~100km에서 비행합니다. 구름의 깊이와 흐름은 추정입니다.':id==='Sun'?'':' 근거리 재질과 요철은 추정이며 계산 지평선에 영향을 주지 않습니다.')
+      el('#description').textContent=body.description+(body.giant?' 구름층 위 50~100km에서 비행합니다. 구름층의 간격·흐름·그림자는 시각적 추정입니다.':id==='Sun'?'':' 근거리 재질·요철과 대기 효과는 추정이며 관측 시각과 계산 지평선에 영향을 주지 않습니다.')
       const distance=nav.center(frame,id).length()
       const rows=[['적도 반지름',km(body.radius)],['중심 거리',km(distance)],['실제 각지름',angularSize(diameter(body.radius,distance))]]
       if(id!=='Sun'){

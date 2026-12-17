@@ -88,14 +88,18 @@ void main(){
       // Dust reddens the sky while the forward lobe near the Sun stays blue.
       float sunset=exp(-abs(elevation)*8.);
       float forward=pow(max(0.,mu),76.);
+      // Wider twilight aureole under fine dust, strongest near the horizon.
+      if(detail)forward=mix(forward,pow(max(0.,mu),23.),.42*sunset);
       vec3 dust=vec3(.52,.19,.072)*(1.+.28*exp(-h*6.));
       vec3 blue=vec3(.13,.35,.72)+vec3(.18,.39,.65)*sunset;
       scatter=mix(dust,blue,forward)*smoothstep(-.18,.15,elevation)*airBlend;
     }else if(body==4 || body==606){
       transmission*=1.-airBlend;
-      scatter=vec3(.83,.43,.11)*(.14+.85*day)*airBlend;
+      vec3 tint=body==4?vec3(.9,.55,.21):vec3(.79,.36,.075);
+      float diffuse=body==4?.16+.71*day:.14+.85*day;
+      scatter=tint*diffuse*(1.+.18*exp(-h*4.))*airBlend;
     }else if(body>=6){
-      scatter*=body>=8?vec3(.6,1.,1.):vec3(2.1,1.4,.7);
+      scatter*=body==8?vec3(.72,1.16,1.):body==9?vec3(.46,.8,1.12):vec3(2.1,1.4,.7);
     }
     float lit=.009+.991*visibility;
     color=color*transmission*(1.-.995*day*airBlend*lit)+scatter*lit;
