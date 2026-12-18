@@ -16,7 +16,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Software-rendered mobile checks can still be running after 20 minutes.
+    timeout-minutes: 40
     permissions:
       contents: read
       pages: read
@@ -31,7 +32,7 @@ jobs:
       - id: pages
         uses: actions/configure-pages@v6
       - run: npm ci
-      - run: npm test
+      - run: npm test -- --maxWorkers=1
       - run: npm run build
         env:
           PAGES_BASE: ${{ steps.pages.outputs.base_path }}/
