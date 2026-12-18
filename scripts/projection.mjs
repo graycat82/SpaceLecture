@@ -39,7 +39,22 @@ function project(pin,before){
 async function pointer(dpr,touch,quality,expected,land){
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:dpr,hasTouch:touch,isMobile:touch})
   page.on('pageerror',e=>errors.push(e.message))
-  await page.addInitScript(q=>localStorage.setItem('spacelecture.quality',q),quality)
+  await page.addInitScript(q=>{
+    localStorage.setItem('spacelecture.quality',q)
+    if(q!=='auto')return
+    // Only the 75% touch projection fixture needs a steady frame clock.
+    // Keep native paints and cancellation, but sample at 50 Hz between the
+    // auto-quality thresholds. Slow/fast windows are tested in mobile.test.ts.
+    const raf=window.requestAnimationFrame.bind(window)
+    let last,time
+    window.requestAnimationFrame=callback=>raf(now=>{
+      if(now!==last){
+        time=last===undefined?now:time+20
+        last=now
+      }
+      callback(time)
+    })
+  },quality)
   await page.goto(base)
   await wait(page,'space')
   const press=async(x,y)=>touch?page.touchscreen.tap(x,y):page.mouse.click(x,y)
@@ -50,16 +65,16 @@ async function pointer(dpr,touch,quality,expected,land){
       await page.waitForFunction(()=>JSON.parse(document.querySelector('canvas').dataset.appearance).scale>1.1399)
     }
     const before=await state(page)
-    const ratio=await page.evaluate(()=>document.querySelector('canvas').height/innerHeight)
-    assert.equal(ratio,expected)
     const x=width/2+86,y=height/2-40
     // Sample the framebuffer at the CSS hit point immediately after the app paints.
-    const rgb=await page.evaluate(([x,y])=>new Promise(done=>requestAnimationFrame(()=>{
+    const {rgb,ratio,widthRatio}=await page.evaluate(([x,y])=>new Promise(done=>requestAnimationFrame(()=>{
       const c=document.querySelector('canvas'),gl=c.getContext('webgl2'),p=new Uint8Array(4)
       gl.readPixels(Math.floor(x*c.width/c.clientWidth),c.height-1-Math.floor(y*c.height/c.clientHeight),
         1,1,gl.RGBA,gl.UNSIGNED_BYTE,p)
-      done(Array.from(p.slice(0,3)))
+      done({rgb:Array.from(p.slice(0,3)),ratio:c.height/innerHeight,widthRatio:c.width/innerWidth})
     })),[x,y])
+    assert.equal(ratio,expected)
+    assert.equal(widthRatio,expected)
     assert.ok(Math.max(...rgb)>0)
     await press(x,y)
     await page.waitForSelector('#land')

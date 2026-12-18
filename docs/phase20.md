@@ -62,3 +62,10 @@ foreach ($name in 'geometry','navigation','observation','landmarks','recovery','
 브라우저 검사 11종이 최종적으로 통과했다. geometry·navigation·landmarks는 시계 정지 보완 직전의 별도 빌드에서 확인했다. 해당 빌드와 최종 빌드의 렌더링·선택 코드는 동일하다. 위성 지명과 경계 표본 48건이 통과했다. 시계 보완 후 projection·observation·mobile·recovery·lessons·tools·lighting·events를 실행했다. 개기일식 원반과 코로나의 밝기 표본은 19와 143이었다. 관측 도구·장면·사건 검사는 Chrome 외에 Edge 159와 Playwright Firefox 162의 해당 스크립트 범위도 통과했다. 모바일 모의 검사는 Chrome에서 진행했다.
 
 로컬 상세 자료는 `reports/phase20/projection.json`, `landing-1.png`, `landing-3.png`, `current-unit.log`, `current-freeze.log`와 브라우저별 실행 로그에 있다. 저장소에는 재현 가능한 검사와 요약을 남긴다.
+
+## 2026-12-18 배포 전 터치 좌표 검사 재현성
+
+- 기준 main `358aae6`, 작업 트리와 인덱스는 깨끗했다. GitHub Actions 실행 50055123712, 50056720525, 50234274814의 fast.log 모두 터치 75% 검사에서 60%를 읽어 배포가 중단됐다. 이전 로그에는 프레임별 성능이 없어 저하를 유발한 정확한 시점은 확인할 수 없다.
+- `scripts/projection.mjs`의 자동 품질 터치 좌표 사례에서만 브라우저의 실제 프레임 호출과 취소를 유지하고 콜백 시각을 프레임당 20ms씩 진행한다. 50Hz는 자동 조절 하한 42와 상한 56 사이에 있다. 픽셀을 읽은 프레임의 가로·세로 배율을 모두 엄격히 대조한다. 제품의 품질 정책과 1 CSS px 오차 한도는 유지한다. 느린 구간과 빠른 구간은 기존 `tests/mobile.test.ts`에서 별도로 확인한다.
+- `reports/phase20/ci-358aae6/`에 격리했다. 첫 실행에서 지도 체크섬 파일 누락으로 두 테스트 파일을 로드하지 못했다. 기존 `docs/atlas-checksums.json`을 포함해 `npm test -- --maxWorkers=1` 114건, `npm run build`, `npm run verify:projection`을 통과했다. Chrome 159, UTC 2025-01-01 00:00, 지구 초기 궤도, 960×600, DPR 1·3, 실제·학습 비율에서 60·75·100%와 DPR 3의 150%를 검사했다. 클릭·터치 14건 최대 오차 1.61e-13 CSS px, 추적 12건 최대 1.61e-11 CSS px였다. 로그는 unit.log, unit2.log, build.log, projection.log에 있다.
+- main 푸시 후 Actions의 verify·deploy 결과와 Pages version.json을 대조하고 공개판에서 천체 방향 스위치와 시선 이동을 확인한다.
