@@ -20,7 +20,7 @@ const errors=[],picks=[],tracks=[]
 const epoch=Date.UTC(2025,0,1)
 const width=960,height=600
 const state=page=>page.evaluate(()=>JSON.parse(document.querySelector('canvas').dataset.appearance))
-const wait=async(page,mode)=>page.waitForSelector('canvas[data-mode='+mode+']:not([aria-busy])')
+const wait=async(page,mode,timeout=30000)=>page.waitForSelector('canvas[data-mode='+mode+']:not([aria-busy])',{timeout})
 const paint=page=>page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))
 let browser
 
@@ -87,7 +87,9 @@ async function pointer(dpr,touch,quality,expected,land){
     if(land&&learning){
       if(touch)await page.tap('#land')
       else await page.click('#land')
-      await wait(page,'surface')
+      // A 5 s descent needs at least 63 paints with the 80 ms simulation cap.
+      // Allow slow software rendering without changing the target or the pin check.
+      await wait(page,'surface',90000)
       assert.deepEqual((await state(page)).pose.site,pin)
       await page.screenshot({path:dir+'/landing-'+dpr+'.png',scale:'css'})
     }
