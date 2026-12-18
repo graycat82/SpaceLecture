@@ -3,6 +3,7 @@ import { orbits } from './orbits'
 import { snapshot } from './ephemeris'
 import { angularSize,createCatalog,diameter } from './catalog'
 import { createGuide } from './guide'
+import { createBearings } from './bearings'
 import { conditions,forecast } from './confidence'
 import { showComparison, showFacts } from './facts'
 import { guides as surfaceOptions, bodies, isSatellite, keys, options, persist, settings, type SceneTarget as Target } from './display'
@@ -702,6 +703,13 @@ async function start() {
     }finally{render(0)}
   }
   const guide=createGuide()
+  const bearings=createBearings(id=>{
+    if(orbitRequest||lost||opening||playing||canvas.hasAttribute('aria-busy'))return
+    interrupt()
+    resetInput()
+    nav.turnTo(id)
+    canvas.focus()
+  })
   const bookmarks=library(current,open,(saved,pose)=>{
     if(!pose){time.seek(saved.ms);notify('저장 날짜 적용 · 일시정지');return}
     interrupt()
@@ -804,6 +812,7 @@ async function start() {
     }
     time.surface(frame,nav)
     guide(frame,nav,values,time.watched(),field())
+    bearings(frame,nav,values,field(),guides()&&!playing)
     bookmarks(ms)
     showFacts(frame,nav.selected)
     showComparison(frame)

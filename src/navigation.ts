@@ -77,6 +77,7 @@ export class Navigation {
   private earthView = false
   private yaw = 0
   private pitch = 0
+  private surfaceTurn?:{id:Target;yaw:number;pitch:number;elapsed:number}
   roll = 0
   speed = 1
 
@@ -130,6 +131,7 @@ export class Navigation {
   }
 
   cancel() {
+    this.surfaceTurn=undefined
     this.roll=0
     this.flight = undefined
     this.pivot=false
@@ -144,19 +146,32 @@ export class Navigation {
     this.pitch=clamp(altitude,-Math.PI/2,Math.PI/2)
   }
 
+  // A one-shot surface turn keeps the selection and follows moving targets only during easing.
+  turnTo(id:Target){
+    if(!this.site||this.flight)return
+    this.cancel()
+    this.surfaceTurn={id,yaw:this.yaw,pitch:this.pitch,elapsed:0}
+  }
+
+  // Use the same refracted sightline for focus, direction labels and the final heading.
+  surfaceAngles(f:Frame,id:Target,air:boolean){
+    const local=sightline(f,this.anchor,this.offset,id,this.site,air)
+      .applyMatrix3(f.rotation[this.anchor].clone().transpose())
+    const axes=localAxes(this.site!.lat,this.site!.lon)
+    const east=local.dot(axes.east),north=local.dot(axes.north)
+    const horizontal=Math.hypot(east,north)
+    return {yaw:horizontal>local.length()*1e-12?Math.atan2(east,north):this.yaw,
+      pitch:Math.atan2(local.dot(axes.up),horizontal)}
+  }
+
   focus(f: Frame,id: Target,track: boolean,air=true) {
-    const direction=sightline(f,this.anchor,this.offset,id,this.site,air)
     if (this.site) {
-      const local=direction.applyMatrix3(f.rotation[this.anchor].clone().transpose())
-      const axes=localAxes(this.site.lat,this.site.lon)
-      const east=local.dot(axes.east),north=local.dot(axes.north)
-      const horizontal=Math.hypot(east,north)
-      // Retain heading at the zenith instead of imposing an artificial altitude limit.
-      if(horizontal>local.length()*1e-12)this.yaw=Math.atan2(east,north)
-      this.pitch=Math.atan2(local.dot(axes.up),horizontal)
+      const angles=this.surfaceAngles(f,id,air)
+      this.yaw=angles.yaw
+      this.pitch=angles.pitch
       this.rotation.setFromRotationMatrix(new Matrix4().setFromMatrix3(f.rotation[this.anchor]))
         .multiply(horizon(this.site,this.yaw,this.pitch))
-    }else this.rotation.copy(look(direction))
+    }else this.rotation.copy(look(sightline(f,this.anchor,this.offset,id)))
     this.cancel()
     this.selected=id
     this.tracking=track
@@ -422,6 +437,15 @@ export class Navigation {
       }
     } else if(this.site) {
       this.offset.copy(surfacePoint(this.anchor,this.site)).applyMatrix3(f.rotation[this.anchor])
+      if(this.surfaceTurn){
+        const turn=this.surfaceTurn
+        const target=this.surfaceAngles(f,turn.id,air)
+        const delta=target.yaw-turn.yaw
+        const t=ease((turn.elapsed+=dt)/.45)
+        this.yaw=turn.yaw+Math.atan2(Math.sin(delta),Math.cos(delta))*t
+        this.pitch=turn.pitch+(target.pitch-turn.pitch)*t
+        if(t===1)this.surfaceTurn=undefined
+      }
       if(this.tracking){
         // Azimuth flips by half a turn at zenith. Transport the previous right
         // axis across the pole, then level gradually without moving the target.

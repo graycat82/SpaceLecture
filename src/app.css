@@ -308,3 +308,25 @@ section:focus { outline:none }
 #calendar input { padding:6px 8px; border:var(--line); border-radius:8px; background:#0b1929 }
 #events > div { color:#c8e6fa; font-variant-numeric:tabular-nums; line-height:1.65 }
 #events h3 { color:#ffda9c; font-size:14px; margin:14px 0 4px }
+
+/* Surface direction controls leave the sky available for dragging. */
+main:has(section:not([hidden])) #bearings,.minimal #bearings { display:none }
+#bearing-switch { position:absolute; right:var(--right,var(--edge)); top:calc(var(--top,var(--edge)) + 52px); padding:0 9px; gap:6px }
+#bearing-switch:after { content:''; width:28px; height:16px; border-radius:10px; background:radial-gradient(circle at 8px,#fff 5px,transparent 6px) #657889 }
+#bearing-switch[aria-pressed=true]:after { background:radial-gradient(circle at 20px,#11263a 5px,transparent 6px) #87e1ff }
+#bearing-list button,#bearing-list i { position:absolute; left:0; top:0; color:#a6eaff }
+#bearing-list button { padding:0 10px; gap:6px; font-size:13px; white-space:nowrap }
+#bearing-list button[data-bearing=Sun] { color:#ffda85; border-color:#ffda85 }
+#bearing-list b:before { content:'→'; font-size:18px }
+#bearing-list i { margin:-12px; width:24px; height:24px; border:2px solid; border-radius:50%; box-shadow:0 0 0 1px #142332,inset 0 0 0 1px #142332 }
+#bearing-list i:has(+ [data-bearing=Sun]) { color:#ffda85 }
+#bearing-list i { pointer-events:auto; cursor:pointer }
+#bearings button { -webkit-tap-highlight-color:transparent }
+@media (pointer:coarse),(max-width:760px) {
+  #bearings button { height:44px; font-size:13px }
+  #bearing-switch { padding:0 6px }
+}
+@media (max-width:360px) {
+  #bearings #bearing-switch { font-size:12px; gap:3px; padding:0 3px }
+  main:has(#bearings:not([hidden])) #selection { max-width:calc(100vw - var(--left) - var(--right) - 98px) }
+}
