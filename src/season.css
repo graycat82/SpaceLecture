@@ -1,0 +1,34 @@
+#season-start { width:100%; margin:12px 0; color:#ffe39c; border-color:#d9b87588 }
+#season {
+  position:fixed; inset:0; width:100%; height:100dvh; max-width:none; max-height:none;
+  background:transparent; color:white; padding:0; margin:0; border:0; overflow:hidden;
+}
+#season::backdrop { background:linear-gradient(#020813ba,transparent 20%,transparent 59%,#010718de) }
+#season svg { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; stroke:none }
+#season text { font:600 clamp(12px,1.35vw,16px) system-ui; paint-order:stroke; stroke:#041320; stroke-width:4px }
+.season-top,.season-actions { display:flex; gap:6px; justify-content:space-between; align-items:center }
+.season-top { position:absolute; inset:max(10px,env(safe-area-inset-top)) 12px auto }
+.season-top select { min-width:0; background:#081526eb; border:var(--line); border-radius:12px; padding:0 10px; height:44px }
+#season button { height:44px; padding:0 10px; white-space:nowrap }
+.season-bottom {
+  position:absolute; bottom:max(10px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%);
+  width:min(690px,96%); text-align:center; background:#07111fec; border:1px solid #53718b8a;
+  padding:10px; border-radius:18px;
+}
+#season-caption { font-size:clamp(14px,1.6vw,18px); word-break:keep-all; text-wrap:balance }
+#season input { display:block; margin:4px auto; width:99%; accent-color:#87dfff; cursor:pointer }
+.season-actions { justify-content:center }
+#season-play { background:#9adeff; color:#031122; min-width:100px }
+#season.waiting :is(select,input,.season-actions) { display:none }
+@media(max-width:460px){
+  #season button { padding:0 5px; font-size:13px }
+  #season-play { min-width:80px }
+  .season-bottom { padding:7px 4px }
+}
+@media(max-height:500px){
+  .season-bottom { bottom:2px; padding:3px 6px }
+  #season-caption { font-size:13px }
+  #season input { margin:0 auto }
+  .season-top { top:3px }
+  #season text { font-size:12px }
+}

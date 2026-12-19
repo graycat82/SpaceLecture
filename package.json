@@ -7,6 +7,7 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run --dir tests --pool=threads --disableConsoleIntercept",
     "preview": "vite preview",
+    "verify:season": "node scripts/season.mjs",
     "verify:fast": "npm run verify:release && npm run verify:projection && npm run verify:passage && npm run verify:mobile",
     "verify:boundaries": "node scripts/boundaries.mjs",
     "verify:calendar": "node scripts/calendar.mjs",

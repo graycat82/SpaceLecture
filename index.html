@@ -102,6 +102,7 @@
       <p id="lesson-note"></p>
       <a id="lesson-source" target="_blank" rel="noopener noreferrer">기준 자료 ↗</a>
       <div class="row"><button id="open-lesson">장면 열기</button><button id="tour">자동 순회</button></div>
+      <button id="season-start">▶ 여름과 겨울의 낮과 밤 알아보기</button>
       <h3>저장 및 공유</h3>
       <div class="row"><input id="label" maxlength="40" placeholder="북마크 이름" aria-label="북마크 이름"><button id="save">저장</button></div>
       <div id="bookmarks"></div>
@@ -304,6 +305,23 @@
     <div id="hint" role="status"></div>
     <div id="pin" hidden aria-hidden="true"></div>
   </main>
+  <dialog id="season" aria-label="여름과 겨울의 낮과 밤">
+    <svg aria-hidden="true"></svg>
+    <div class="season-top">
+      <select aria-label="설명 단계"></select>
+      <button id="season-close">종료 ✕</button>
+    </div>
+    <div class="season-bottom">
+      <div id="season-caption" aria-live="polite"></div>
+      <input type="range" min="0" max="1000" value="0" aria-label="현재 단계 진행">
+      <div class="season-actions">
+        <button id="season-prev">◀ 이전</button>
+        <button id="season-play">일시정지</button>
+        <button id="season-next">다음 ▶</button>
+        <button id="season-restart">↻ 처음</button>
+      </div>
+    </div>
+  </dialog>
   <script type="module" src="/src/app.ts"></script>
 </body>
 </html>

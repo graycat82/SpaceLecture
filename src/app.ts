@@ -25,6 +25,7 @@ import './mobile.css'
 import {compact,controls,layout} from './controls'
 import { decode, lessons, preset, type Lesson, type LessonId } from './lesson'
 import { library } from './library'
+import { seasonPlayer } from './seasonPlayer'
 import { exportRatio } from './export'
 
 const icons = {
@@ -204,6 +205,14 @@ async function start() {
   const time=timeline(initial,params.has('utc'),notify,interrupt)
   let lost=false
   let last=performance.now()
+  // Keep the observer, clock rule and history intact while a second camera is active.
+  const season=seasonPlayer(scene,()=>{
+    ui.hidden=false
+    resetInput()
+    last=performance.now()
+    time.wait(false,frame.ms)
+    el('#season-start').focus()
+  })
   // Resource pressure is temporary. Keep the user's saved preference for the next visit.
   function conserve(){
     scene.quality.constrain()
@@ -224,6 +233,7 @@ async function start() {
   canvas.addEventListener('webglcontextlost',event=>{
     event.preventDefault()
     lost=true
+    season.close()
     conserve()
     time.suspend(true,frame.ms)
     recover('그래픽 연결이 끊겨 관측을 정지했습니다. 복구를 기다리거나 다시 불러오세요.')
@@ -546,7 +556,7 @@ async function start() {
     void open(home,true).then(ok=>{if(ok)remember(live)})
   }
   window.onkeydown=e=>{
-    if(welcome.open||pilot.dialog.open||e.defaultPrevented)return
+    if(welcome.open||pilot.dialog.open||season.dialog.open||e.defaultPrevented)return
     // Leave composition, browser accelerators, and native focus traversal alone.
     if(!loading.hidden||e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
     if(e.code==='F1'){e.preventDefault();pilot.open();return}
@@ -738,7 +748,17 @@ async function start() {
     void open({...live,pose:saved.pose,fov:saved.fov,clock:{...live.clock,watch:saved.clock.watch}},true)
       .then(ok=>{if(ok)notify('저장 위치 적용 · 현재 시각 유지')})
   },capture,notify,interrupt)
+  el('#season-start').onclick=()=>{
+    if(playing||pending||lost){notify('진행 중인 감상이나 이동을 마친 뒤 시작하세요.');return}
+    if(!current())return
+    resetInput()
+    time.cancelSearch()
+    time.wait(true,frame.ms)
+    ui.hidden=true
+    void season.start()
+  }
   window.addEventListener('hashchange',()=>{
+    season.close()
     const s=decode(location.hash)
     if(!loading.hidden){if(s)interrupt();return}
     if(s)void open(s)
@@ -752,6 +772,11 @@ async function start() {
     // A modal suspends automatic flights and passages as well as held input.
     const dt=document.hidden||pilot.dialog.open?0:Math.max(0,Math.min(.08,(now-last)/1000))
     last=now
+    if(season.dialog.open){
+      season.draw(dt)
+      requestAnimationFrame(draw)
+      return
+    }
     // Advance only after the preceding sample reached the screen.
     if(playing?.ready&&!document.hidden)playing.player.advance(dt*1000)
     if(playing)playing.ready=false
