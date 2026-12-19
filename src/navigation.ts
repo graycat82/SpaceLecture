@@ -78,6 +78,9 @@ export class Navigation {
   private yaw = 0
   private pitch = 0
   private surfaceTurn?:{id:Target;yaw:number;pitch:number;elapsed:number}
+  // Surface tracking owns roll. Manual space banking lives in the pose quaternion.
+  private leveling?:{start:Quaternion;goal:Quaternion;elapsed:number}
+  bankSpeed=45
   roll = 0
   speed = 1
 
@@ -131,6 +134,7 @@ export class Navigation {
   }
 
   cancel() {
+    this.leveling=undefined
     this.surfaceTurn=undefined
     this.roll=0
     this.flight = undefined
@@ -269,7 +273,18 @@ export class Navigation {
     this.site=undefined
   }
 
+  // Align the projected ecliptic pole with screen up without changing sight.
+  level(){
+    if(this.site)return
+    const vertical=pole.clone().applyQuaternion(this.rotation.clone().invert())
+    if(Math.hypot(vertical.x,vertical.y)<1e-8)return
+    if(!this.pivot)this.cancel()
+    const goal=this.rotation.clone().multiply(new Quaternion().setFromAxisAngle(pole,-Math.atan2(vertical.x,vertical.y)))
+    this.leveling={start:this.rotation.clone(),goal,elapsed:0}
+  }
+
   turn(dx: number,dy: number) {
+    this.leveling=undefined
     if(this.pivot){
       // Rotate both the eye and its basis; even an off-axis target stays put.
       const q=new Quaternion().setFromAxisAngle(up,-dx)
@@ -284,7 +299,7 @@ export class Navigation {
       this.yaw += dx
       this.pitch=clamp(this.pitch-dy,-1.55,1.55)
     } else {
-      this.rotation.premultiply(new Quaternion().setFromAxisAngle(pole,-dx))
+      this.rotation.multiply(new Quaternion().setFromAxisAngle(up,-dx))
         .multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0),-dy)).normalize()
     }
   }
@@ -393,7 +408,19 @@ export class Navigation {
 
   update(f: Frame,dt: number,keys: Set<string>,seek=false,stick?:{x:number;y:number;lift:number},air=true) {
     const input=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b))
-    const direction=new Vector3(input('KeyD','KeyA'),input('KeyE','KeyQ'),input('KeyW','KeyS'))
+    const bank=input('KeyQ','KeyE')
+    if(bank&&!this.site){
+      if(!this.pivot)this.cancel()
+      this.leveling=undefined
+      const rate=keys.has('KeyZ')?5:keys.has('ShiftLeft')?this.bankSpeed*2:this.bankSpeed
+      this.rotation.multiply(new Quaternion().setFromAxisAngle(pole,bank*dt*rate*Math.PI/180)).normalize()
+    }else if(this.leveling){
+      const level=this.leveling
+      const t=Math.min(1,(level.elapsed+=dt)/.5)
+      this.rotation.slerpQuaternions(level.start,level.goal,ease(t))
+      if(t===1)this.leveling=undefined
+    }
+    const direction=new Vector3(input('KeyD','KeyA'),input('Space','KeyC'),input('KeyW','KeyS'))
     if(stick){
       direction.x+=stick.x
       direction.y+=stick.lift

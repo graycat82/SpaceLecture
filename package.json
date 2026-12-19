@@ -14,6 +14,7 @@
     "verify:places": "node scripts/places.mjs",
     "verify:passage-frames": "node scripts/passage-frames.mjs",
     "verify:passage": "node scripts/passage.mjs",
+    "verify:controls": "node scripts/controls.mjs",
     "verify:transitions": "node scripts/transitions.mjs",
     "verify:projection": "node scripts/projection.mjs",
     "verify:events": "node scripts/events.mjs",

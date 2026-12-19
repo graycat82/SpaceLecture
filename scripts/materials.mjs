@@ -190,10 +190,10 @@ async function visuals(){
     await page.waitForTimeout(140)
     await page.mouse.up()
     await page.keyboard.up('w')
-    await page.keyboard.down('e')
+    await page.keyboard.down('Space')
     await page.waitForTimeout(260)
     const motion=await sample
-    await page.keyboard.up('e')
+    await page.keyboard.up('Space')
     const b=await read()
     console.log(name,still.min,still.peak,motion.count,motion.min,motion.peak)
     assert.deepEqual(errors,[])
@@ -209,7 +209,7 @@ async function visuals(){
     await open([id,id,0,179.999,start,90,-8])
     await page.keyboard.down('Shift')
     await page.keyboard.down('w')
-    for(const [key,limit] of [['e',100],['q',50]]){
+    for(const [key,limit] of [['Space',100],['c',50]]){
       await page.keyboard.down(key)
       const sweep=await measure(page,0,limit)
       console.log(id,limit,sweep)

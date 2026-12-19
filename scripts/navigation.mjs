@@ -79,7 +79,7 @@ try {
   assert.equal(await info(),start)
   await hold('w',500)
   assert.notEqual(await info(),start)
-  await hold('e')
+  await hold('Space')
   assert.doesNotMatch(await page.textContent('#numbers'),/1.7 m/)
   await page.mouse.move(640,360)
   await page.mouse.down()

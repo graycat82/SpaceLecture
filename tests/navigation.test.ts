@@ -103,7 +103,7 @@ for (const id of ['Earth','Moon'] as const) {
       expect(nav.site?.height).toBe(site.height)
       expect(nav.offset.distanceTo(surfacePoint(id,site).applyMatrix3(next.rotation[id]))).toBeGreaterThan(.0001)
       expect(nav.rotation.angleTo(heading)).toBeLessThan(.01)
-      nav.update(next,.1,new Set(['KeyE']))
+      nav.update(next,.1,new Set(['Space']))
       expect(nav.site!.height).toBeGreaterThan(site.height)
       nav.leave()
       for(let i=0;i<90;i++){

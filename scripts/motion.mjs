@@ -75,9 +75,9 @@ try{
     await click('#play')
   }
   await open('Saturn','&angle=-.06&range=1.7')
-  await page.keyboard.down('e')
+  await page.keyboard.down('Space')
   const crossing=await sample('crossing',700)
-  await page.keyboard.up('e')
+  await page.keyboard.up('Space')
   assert.ok(crossing.a.ringSide*crossing.b.ringSide<0,'did not cross ring plane')
   await open('Earth','&range=90&angle=.32')
   await page.keyboard.press('g')

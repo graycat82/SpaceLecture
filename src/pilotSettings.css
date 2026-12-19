@@ -1,0 +1,38 @@
+#pilot-settings { width:min(610px,95vw); max-height:90dvh; padding:0; border:1px solid #53738d; border-radius:20px; color:#eef7ff; background:#0a1726; box-shadow:0 24px 80px #0009 }
+#pilot-settings[open] { display:flex; flex-direction:column }
+#pilot-settings::backdrop { background:#020914aa }
+#pilot-settings button { height:36px; border-radius:9px; border-color:#456079; font-size:14px }
+#pilot-settings button[aria-pressed=true],#pilot-settings #pilot-apply { background:#164567; border-color:#83ceff }
+.pilot-bar,.pilot-tabs,.pilot-modes,.pilot-binding,.pilot-prompt,.pilot-mouse,#pilot-body label { display:flex; gap:8px; align-items:center }
+.pilot-bar { padding:14px 22px }
+.pilot-bar h2,#pilot-reset { margin:0 auto 0 0 }
+.pilot-tabs { padding:0 22px 14px; border-bottom:1px solid #304557 }
+.pilot-tabs button { flex:1 }
+#pilot-body { overflow:auto; padding:18px 22px; scroll-padding-top:65px }
+#pilot-body p { color:#c0d4e7 }
+#pilot-body h3 { margin:18px 0 8px; color:#9adcff; font-size:14px }
+#pilot-footer { border-top:1px solid #304557 }
+.pilot-modes { flex-wrap:wrap }
+.key-grid { background:#050e19; border-radius:14px; padding:8px }
+.key-grid>div,.pilot-list { display:flex; justify-content:center; gap:6px; margin:6px; flex-wrap:wrap }
+.key-grid>div:nth-child(2) { padding-left:36px }
+.key-grid>div:nth-child(3) { padding-left:72px }
+#pilot-body kbd { letter-spacing:normal; display:grid; text-align:center; min-width:88px; padding:4px 8px; font:600 15px system-ui; border:1px solid #45627b; border-bottom-width:3px; border-radius:8px; background:#15283b }
+#pilot-body kbd small { color:#c2d5e8; font:12px system-ui }
+#pilot-body kbd:hover,#pilot-body kbd.pressed { background:#15547a; border-color:#96e6ff }
+#pilot-body kbd[aria-disabled] { opacity:.45 }
+.key-grid>div:last-child kbd:last-child { width:190px }
+.pilot-list kbd { flex:1 }
+.pilot-mouse { justify-content:center; gap:22px; margin:18px 0 }
+.pilot-mouse svg { width:32px; height:46px; color:#8ddaff }
+.pilot-binding { padding:5px 0; border-bottom:1px solid #223547 }
+.pilot-binding button:first-child { margin-left:auto; width:96px }
+.pilot-prompt { position:sticky; top:-18px; background:#122e46; padding:12px; border-radius:10px }
+.pilot-prompt span { flex:1 }
+#pilot-body label { margin:10px 0 }
+#pilot-body input { accent-color:#89d6ff }
+#pilot-body input[type=range] { flex:1 }
+#pilot-body output { width:66px; text-align:right }
+#practice { height:167px; background:#030a14; border-radius:12px; text-align:center; color:#a4c1d7; overflow:hidden; cursor:grab; touch-action:none; user-select:none }
+#practice div { width:74px; height:74px; border-radius:50%; margin:35px auto 30px; background:radial-gradient(circle at 32% 30%,#ffffff55,transparent 38%,#010820 78%),repeating-linear-gradient(165deg,#6bb7db,#4578ab 12px,#93d3e7 16px); box-shadow:0 0 20px #4996c355 }
+#shortcuts { position:fixed; bottom:108px; left:50%; transform:translateX(-50%); width:max-content; max-width:92vw; background:#071424ef; border:1px solid #53738d; padding:10px 18px; text-align:center; line-height:2; border-radius:14px; z-index:2; pointer-events:none }

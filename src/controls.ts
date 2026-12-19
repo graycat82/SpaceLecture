@@ -1,3 +1,4 @@
+import {dragScale,preferences} from './bindings'
 import type {Navigation} from './navigation'
 
 const get=(id:string)=>document.getElementById(id)!
@@ -111,7 +112,7 @@ export function controls(canvas:HTMLCanvasElement,nav:Navigation,close:()=>void,
       lift=e.pointerId
       button.setPointerCapture(lift)
       interrupt()
-      axis.lift=button.dataset.key==='KeyE'?1:-1
+      axis.lift=Number(button.dataset.lift)
     }
     button.onpointerup=button.onlostpointercapture=button.onpointercancel=e=>{
       if(e.pointerId===lift){lift=undefined;axis.lift=0}
@@ -127,9 +128,11 @@ export function controls(canvas:HTMLCanvasElement,nav:Navigation,close:()=>void,
   canvas.onwheel=e=>{
     if(e.ctrlKey)return
     e.preventDefault()
-    adjust(-Math.sign(e.deltaY))
+    const {wheel,reverse}=preferences()
+    adjust(Math.sign(e.deltaY)*(reverse?1:-1)*wheel/100)
   }
   canvas.onpointerdown=e=>{
+    if(e.pointerType==='mouse'&&e.button!==0)return
     mouse=e.pointerType==='mouse'
     const dismiss=compact.matches&&!!document.querySelector('section:not([hidden])')
     close()
@@ -149,7 +152,11 @@ export function controls(canvas:HTMLCanvasElement,nav:Navigation,close:()=>void,
       const other=[...points.values()].find(q=>q!==p)!
       const distance=(x:number,y:number)=>Math.max(12,Math.hypot(x-other.x,y-other.y))
       nav.zoom(distance(p.x,p.y)/distance(e.clientX,e.clientY))
-    }else if(points.size===1)nav.turn(dx*.004,dy*.004)
+    }else if(points.size===1){
+      // Orbiting moves the eye as well, reversing the apparent surface motion.
+      const [x,y]=e.pointerType==='mouse'?dragScale(preferences(),nav.pivot):[.004,.004]
+      nav.turn(dx*x,dy*y)
+    }
     p.x=e.clientX
     p.y=e.clientY
   }

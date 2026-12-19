@@ -91,7 +91,7 @@ try {
   const before = await page.locator('#numbers').textContent()
   const time = await page.locator('#instant').inputValue()
   await key('h')
-  await key('Space')
+  await key('k')
   await page.keyboard.down('w')
   await page.waitForTimeout(1150)
   await page.keyboard.up('w')

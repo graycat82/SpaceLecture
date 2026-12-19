@@ -1,3 +1,5 @@
+import {command,groups} from './bindings'
+import {pilotSettings} from './pilotSettings'
 import { overview,members,systemParent,type Group,type Region,type Plane } from './systems'
 import { orbits } from './orbits'
 import { snapshot } from './ephemeris'
@@ -511,7 +513,11 @@ async function start() {
   window.onblur=()=>held.clear()
   document.addEventListener('visibilitychange',()=>held.clear())
   document.addEventListener('focusin',e=>{if(e.target!==canvas)held.clear()})
-  window.onkeyup=e=>held.delete(e.code)
+  const pilot=pilotSettings(nav,resetInput,notify)
+  window.onkeyup=e=>{
+    const id=command(e.code)
+    if(id)held.delete(id)
+  }
   // Native modal focus containment and Escape take precedence over flight input.
   const messages={fly:'접근 중',land:'착륙 중',return:'궤도로 복귀 중'}
   const welcome=el<HTMLDialogElement>('#welcome')
@@ -540,9 +546,10 @@ async function start() {
     void open(home,true).then(ok=>{if(ok)remember(live)})
   }
   window.onkeydown=e=>{
-    if(welcome.open)return
+    if(welcome.open||pilot.dialog.open||e.defaultPrevented)return
     // Leave composition, browser accelerators, and native focus traversal alone.
     if(!loading.hidden||e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.repeat)return
+    if(e.code==='F1'){e.preventDefault();pilot.open();return}
     if(e.key==='Escape'){
       resetInput()
       // Stop a pending load first. Otherwise close overlays before stopping flight.
@@ -557,40 +564,48 @@ async function start() {
       return
     }
     if(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.matches('input:not([type=checkbox]),select,textarea')))return
-    if(e.target instanceof HTMLInputElement&&e.code!=='KeyH')return
-    if(e.code==='KeyP'&&nav.site&&!ui.hidden&&!playing){
+    if(e.key==='?'||(e.shiftKey&&e.code==='Slash')){e.preventDefault();pilot.toggle();return}
+    if(e.code==='Space'&&e.target instanceof Element&&e.target.matches('button,input,summary'))return
+    const code=command(e.code)
+    if(!code)return
+    if(e.code==='Space')e.preventDefault()
+    if(e.target instanceof HTMLInputElement&&code!=='KeyH')return
+    if(code==='KeyP'&&nav.site&&!ui.hidden&&!playing){
       if(ui.classList.contains('minimal'))toggleMode(false)
       launcher=el('#read-time')
       panel('timeline')
       el('#passage-prev').focus()
       return
     }
-    if(e.code==='KeyM'&&!ui.hidden){toggleMode(false);return}
-    if(e.code==='KeyJ'&&nav.pin){el('#land').click();return}
-    if(e.code==='KeyR'&&nav.site){el('#return').click();return}
-    if(['ShiftLeft','ShiftRight','KeyZ'].includes(e.code)){
-      held.add(e.code)
+    if(code==='KeyM'&&!ui.hidden){toggleMode(false);return}
+    if(code==='KeyJ'&&nav.pin){el('#land').click();return}
+    if(code==='KeyR'&&nav.site){el('#return').click();return}
+    if(['ShiftLeft','KeyZ'].includes(code)){
+      held.add(code)
       return
     }
-    if(['KeyW','KeyS','KeyA','KeyD','KeyQ','KeyE'].includes(e.code)){
+    if(nav.site&&['KeyQ','KeyE','KeyX'].includes(code))return
+    if(code==='KeyX'){interrupt();nav.level();return}
+    if(groups[0].includes(code)){
       e.preventDefault()
       interrupt()
-      held.add(e.code)
+      // Once flying, Space belongs to the camera even after dismissing a panel.
+      if(document.activeElement!==canvas)canvas.focus({preventScroll:true})
+      held.add(code)
     }
-    if(e.code==='KeyH')toggleMode(true)
-    if(e.code==='Space'){
-      if(e.target instanceof Element && e.target.matches('button,input,summary'))return
+    if(code==='KeyH')toggleMode(true)
+    if(code==='KeyK'){
       e.preventDefault()
       if(playing)pause.click()
       else time.toggle()
     }
-    if(e.code==='KeyF')action(nav.selected,'focus')
-    if(e.code==='KeyG')action(nav.selected,'fly')
-    if(e.code==='KeyL')el('#toggle-names').click()
-    if(e.code==='KeyO')el('#toggle-orbit').click()
-    if(!ui.hidden && (e.code==='KeyI'||e.code==='KeyT')){
+    if(code==='KeyF')action(nav.selected,'focus')
+    if(code==='KeyG')action(nav.selected,'fly')
+    if(code==='KeyL')el('#toggle-names').click()
+    if(code==='KeyO')el('#toggle-orbit').click()
+    if(!ui.hidden && (code==='KeyI'||code==='KeyT')){
       if(ui.classList.contains('minimal'))toggleMode(false)
-      const info=e.code==='KeyI'
+      const info=code==='KeyI'
       el('[data-panel='+(info?'info':'timeline')+']').click()
       if(info&&!form.hidden&&!el('#info').hidden)form.querySelector('input')?.focus()
       if(!info&&!el('#timeline').hidden)el('#instant').focus()
@@ -734,7 +749,8 @@ async function start() {
   function draw(now:number){
     if(opening||lost){last=now;requestAnimationFrame(draw);return}
     // Finish pending orbit changes while suspended, without advancing a flight.
-    const dt=document.hidden?0:Math.max(0,Math.min(.08,(now-last)/1000))
+    // A modal suspends automatic flights and passages as well as held input.
+    const dt=document.hidden||pilot.dialog.open?0:Math.max(0,Math.min(.08,(now-last)/1000))
     last=now
     // Advance only after the preceding sample reached the screen.
     if(playing?.ready&&!document.hidden)playing.player.advance(dt*1000)
@@ -789,7 +805,7 @@ async function start() {
     // The final recovery step occurs inside draw. Restore the selector in that frame.
     if(!scene.quality.recovering&&quality.value!==scene.quality.mode)quality.value=scene.quality.mode
     // An occluder texture may still be pending after the orbit block arrives.
-    time.wait(!view,ms)
+    time.wait(!view||pilot.dialog.open,ms)
     if(!view){
       canvas.setAttribute('aria-busy','true')
       el('#status').textContent='태양 가림 자료를 기다리는 중…'
@@ -823,6 +839,7 @@ async function start() {
       if(notes.textContent!==text)notes.textContent=text
     }
     const id=nav.selected, body=bodies[id], point=nav.site??nav.pin
+    pilot.refresh()
     const mode=nav.flight?.type??(nav.site?'surface':nav.tracking?'tracking':'space')
     if(!nav.flight)canvas.dataset.target=id
     if(canvas.dataset.mode!==mode)canvas.dataset.mode=mode
@@ -884,7 +901,7 @@ async function start() {
   ui.hidden=false
   loading.hidden=true
   canvas.focus()
-  if(!startScene)notify(invalid?'잘못된 장면 또는 지원하지 않는 버전입니다. 기본 화면을 엽니다.':compact.matches?'스틱으로 이동 · 드래그로 시선 변경 · 탭으로 지점 선택':'H · 화면 숨김　드래그 · 시선　클릭 · 착륙 지점')
+  if(!startScene)notify(invalid?'잘못된 장면 또는 지원하지 않는 버전입니다. 기본 화면을 엽니다.':compact.matches?'스틱으로 이동 · 드래그로 시선 변경 · 탭으로 지점 선택':'F1 · 조작 안내　드래그 · 시선　클릭 · 착륙 지점')
   // Explicit scene links and dated observations go straight to their destination.
   if(!location.hash&&!params.has('utc')&&!params.has('body')){
     let seen=false

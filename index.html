@@ -26,16 +26,18 @@
       document.getElementById('recovery').hidden=false
     },true)
   </script>
+  <dialog id="pilot-settings" aria-label="조작 안내 및 설정"></dialog>
+  <div id="shortcuts" hidden></div>
   <dialog id="welcome" aria-labelledby="welcome-title">
     <h2 id="welcome-title">첫 관측 · 화성의 일몰</h2>
     <p id="mode-help"></p>
     <ol>
       <li>천체 검색에서 <b>화성</b>을 입력하고 이름을 선택하면 자동으로 접근합니다.</li>
-      <li>도착 후 원반을 누르거나 천체 정보(I)에서 좌표를 선택하고 <b>이곳에 착륙</b>(J)을 누르세요.</li>
-      <li>하단 시간 탐색(T) → 출몰 감상(P)에서 태양을 선택합니다. 이전 또는 다음 과정에서 <b>일몰</b>을 확인하고 감상을 시작하세요.</li>
-      <li>감상을 종료하고 <b>우주로 복귀</b>(R)를 누르세요.</li>
+      <li>도착 후 원반을 누르거나 천체 정보(<span data-shortcut="KeyI">I</span>)에서 좌표를 선택하고 <b>이곳에 착륙</b>(<span data-shortcut="KeyJ">J</span>)을 누르세요.</li>
+      <li>하단 시간 탐색(<span data-shortcut="KeyT">T</span>) → 출몰 감상(<span data-shortcut="KeyP">P</span>)에서 태양을 선택합니다. 이전 또는 다음 과정에서 <b>일몰</b>을 확인하고 감상을 시작하세요.</li>
+      <li>감상을 종료하고 <b>우주로 복귀</b>(<span data-shortcut="KeyR">R</span>)를 누르세요.</li>
     </ol>
-    <p class="desktop">드래그로 시선 변경 · 휠로 이동 속도 또는 중심 회전 거리 조절 · WASD 이동 · Space 재생/정지 · M 최소 표시 · H 숨김 · Esc 복원</p>
+    <p class="desktop">드래그로 시선 변경 · 휠로 이동 속도 또는 중심 회전 거리 조절 · 이동 <span data-shortcut="KeyW"></span> <span data-shortcut="KeyA"></span> <span data-shortcut="KeyS"></span> <span data-shortcut="KeyD"></span> · <span data-shortcut="KeyK"></span> 재생/정지 · F1 조작 설정 · ? 간편 안내 · Esc 복원</p>
     <p class="touch">스틱으로 이동 · 드래그로 시선 변경 · 중심 회전에서 두 손가락으로 확대 · 숨김 후 빈 화면을 탭해 복원</p>
     <p>표시 설정에서 이 안내를 다시 열 수 있습니다.</p>
     <form method="dialog" class="row"><button value="search" autofocus>천체 검색 열기</button><button value="skip">건너뛰기</button></form>
@@ -43,7 +45,7 @@
   <main hidden>
     <div id="pilot">
       <button id="stick" aria-label="이동 스틱"><i></i></button>
-      <div id="lift"><button data-key="KeyE" aria-label="상승">↑</button><button data-key="KeyQ" aria-label="하강">↓</button></div>
+      <div id="lift"><button data-lift="1" aria-label="상승">↑</button><button data-lift="-1" aria-label="하강">↓</button></div>
       <div id="adjust"><button id="slower" aria-label="속도 감소">−</button><output>속도</output><button id="faster" aria-label="속도 증가">+</button></div>
     </div>
     <svg id="guide-layer" aria-hidden="true"></svg>
@@ -59,6 +61,7 @@
       <nav>
         <button data-panel="library" data-icon="bookmark" aria-label="관측 장면"><span>관측 장면</span></button>
         <button id="study" aria-pressed="false" title="학습용 크기 확대">실제 비율</button>
+        <button id="bindings" class="desktop" title="조작 안내 및 설정 (F1)" aria-keyshortcuts="F1">조작</button>
         <button id="minimal" data-icon="minimal" title="최소 표시 (M)" aria-keyshortcuts="M" aria-label="최소 표시"></button>
         <button id="hide" data-icon="eye" title="전체 숨김 (H)" aria-label="전체 숨김"></button>
         <button data-panel="settings" data-icon="settings" title="표시 설정" aria-label="표시 설정"></button>
@@ -87,7 +90,7 @@
       </select>
       <h3>시점 조작</h3>
       <div class="regions"><button id="free">자유 비행</button><button id="pivot">선택 중심 회전</button></div>
-      <p class="desktop">자유 비행에서 휠은 이동 속도를, 중심 회전에서는 거리를 조절합니다. WASD로 자유 비행을 시작합니다.</p>
+      <p class="desktop">자유 비행에서 휠은 이동 속도를, 중심 회전에서는 거리를 조절합니다. 이동키로 자유 비행을 시작합니다.</p>
       <p class="touch">스틱으로 이동하며 화면을 드래그해 둘러보세요. 중심 회전에서는 두 손가락을 벌리거나 모아 거리를 조절합니다.</p>
       <p>이전 시점은 현재 시각을 유지합니다. 시각까지 복원하려면 관측 장면에 저장하세요.</p>
     </section>
@@ -122,7 +125,7 @@
     </section>
     <section id="settings" hidden>
       <h2>표시 설정</h2>
-      <div class="row"><button id="help">첫 관측 안내</button><button id="home">지구 첫 시점</button></div>
+      <div class="row"><button class="touch" id="gesture-help">조작 안내</button><button id="help">첫 관측 안내</button><button id="home">지구 첫 시점</button></div>
       <button id="compact-mode" class="touch">최소 표시</button>
       <details><summary>표시 설정 초기화</summary>
         <p>표시·관측 경로 스위치, 고정 노출과 그래픽 품질만 초기화합니다. 시각, 북마크, 저장 장소와 천체 목록은 유지합니다.</p>
@@ -141,7 +144,7 @@
       <p>낮은 해상도에서는 세부 음영이 생략됩니다. 구름의 흐름과 대적점 위치는 모사한 모습입니다.</p>
       <p id="effect-note" hidden>실측과 무관한 연출입니다. 실제 비율로 천체에 접근하면 태양 홍염, 지구 밤의 극광, 이오 화산과 엔셀라두스 분출을 볼 수 있습니다.</p>
       <label><input type="checkbox" id="showSolar" checked>현지 태양시</label>
-      <p class="desktop">드래그 · 시선　휠 · 속도<br>WASD · 이동　Q / E · 하강 / 상승<br>Shift / Z · 가속 / 정밀 이동<br>F / G · 초점 / 이동　Esc · 취소<br>H · 숨김　M · 최소 표시<br>J / R · 착륙 / 복귀　L / O · 이름 / 궤도<br>I / T · 정보 / 시간　Space · 재생</p>
+      <p class="desktop">드래그 · 시선　휠 · 속도 또는 거리<br>F1 · 조작 안내 및 설정　? · 간편 안내</p>
       <a href="credits.html" target="_blank" rel="noopener">지도 출처와 이용 조건 ↗</a>
     </section>
     <section id="info" hidden>
