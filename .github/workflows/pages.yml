@@ -5,6 +5,13 @@ on:
     branches: [main]
     paths-ignore: ['docs/**', '**/*.md', 'assets/originals/**']
   workflow_dispatch:
+    inputs:
+      check_mode:
+        description: 'Pages 검사 모드 (quick도 main에서는 공개 배포)'
+        type: choice
+        required: true
+        default: full
+        options: [full, quick]
 
 permissions:
   contents: read
@@ -16,12 +23,20 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    # Manual runs ignore the push preference. Only an explicit quick skips browser checks.
+    env:
+      CHECK_MODE: >-
+        ${{ ((github.event_name == 'push' && vars.PAGES_CHECK_MODE == 'quick') ||
+             (github.event_name == 'workflow_dispatch' && inputs.check_mode == 'quick'))
+            && 'quick' || 'full' }}
     # Software-rendered mobile checks can still be running after 20 minutes.
     timeout-minutes: 40
     permissions:
       contents: read
       pages: read
     steps:
+      - name: Pages 검사 모드 · ${{ env.CHECK_MODE }}
+        run: echo "### Pages 검사 모드 · $CHECK_MODE" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -37,14 +52,17 @@ jobs:
         env:
           PAGES_BASE: ${{ steps.pages.outputs.base_path }}/
       - run: npx playwright install --with-deps chromium
+        if: env.CHECK_MODE == 'full'
       - run: npx playwright install --with-deps chrome
+        if: env.CHECK_MODE == 'full'
       - name: Verify distribution, selection, passages and touch controls
+        if: env.CHECK_MODE == 'full'
         shell: bash
         run: |
           mkdir -p reports
           npm run verify:fast 2>&1 | tee reports/fast.log
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && env.CHECK_MODE == 'full'
         with:
           name: fast-evidence
           path: reports

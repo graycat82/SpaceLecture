@@ -17,6 +17,15 @@
 - Pages는 npm run verify:fast로 release → projection → passage → mobile 순서로 검사한 뒤 배포물을 올린다. 실패해도 reports를 보존한다. 별도 수동 stability 워크플로는 `node scripts/stability.mjs`에 desktop, touch, browsers, performance, parallel을 각각 전달한다. GitHub 호스팅 실행과 실기기 성능은 로컬 검증과 별개다.
 - 격리한 gate에서 0.bin 이름 변경은 허용 경로 검출로 먼저 실패했다. dist 밖으로 임시 이동해 필수 파일 자체의 누락도 검출했다(absent.log). GITHUB_SHA 불일치도 종료 코드 1과 실패 화면을 남겼다(regression.log). 최초 복구 검사에서는 SSR 참조용 src를 복사하지 않아 projection 실행이 중단됐다(restored.log). 원본 소스를 포함해 다시 검사했다.
 
+## Pages 검사 모드 전환
+
+2026-12-19 · 기준 main `98369f9`, 시작 시 미커밋 변경 없음. [Pages 워크플로](../.github/workflows/pages.yml)의 기본값은 기존 정식 검사 `full`이다. 두 모드 모두 npm ci, 단위 검사, 빌드가 성공해야 배포물을 올린다. **간편 검사도 main에서는 같은 공개 사이트를 갱신한다.**
+
+- 자동 배포는 Settings → Secrets and variables → Actions → Variables에서 저장소 변수 `PAGES_CHECK_MODE`를 `quick`으로 설정한다. 이후 대상 push부터 적용된다. 최종 배포 전 변수를 삭제하거나 `full`로 바꾼다.
+- 수동 실행은 Actions → Verify and publish SpaceLecture → Run workflow에서 `check_mode`를 선택한다. 저장소 변수와 독립적이며 수동으로 `full`을 실행해도 다음 push 설정은 유지된다. 실행 요약에서 적용 모드를 확인한다.
+- `quick`은 Playwright 브라우저 설치, `verify:fast` 전체(배포 파일·리비전 검사 포함), fast-evidence 업로드를 생략한다. 별도 stability 워크플로는 변경하지 않는다.
+- 로컬에서 `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.9 .github/workflows/pages.yml` 통과. Node로 워크플로 조건식을 읽어 push·수동 × 변수·입력 각각 미설정/full/quick/invalid 32개 조합과 공통 단계, 정식 전용 단계, main 배포 조건을 확인했다. 첫 로그 리디렉션은 Windows 파이프 접근 거부로 실행되지 않아 직접 파일 기록으로 재검사했다. 증적은 `reports/phase28/pages-mode/`의 actionlint.log, matrix.log, matrix.json에 있다. 사용자의 간편 배포 요청으로 푸시 전 저장소 변수 `PAGES_CHECK_MODE=quick`을 생성하고 API로 확인했다. 배포 후 Actions 실행 단계와 공개 version.json을 대조한다.
+
 ## 최종 검증과 최초 실패
 
 경로 기준은 여기부터 `reports/phase28/`이다. 별도 설치마다 git ls-files로 추적 대상과 새 소스를 복사하고 npm ci --prefer-offline, npm test -- --maxWorkers=1, npm run build를 실행했다. 여러 설치본에서 동시에 검사한 결과와 직렬 검사를 분리했다. Playwright 다운로드 경로는 저장소 루트의 `$env:PLAYWRIGHT_BROWSERS_PATH=(Resolve-Path reports/browsers).Path`다. PAGES_URL, BASELINE, VIEW_DIST와 부분 실행 옵션은 사용하지 않는다. WebKit만 BROWSER=webkit으로 지정했다.
